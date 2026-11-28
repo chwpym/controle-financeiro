@@ -216,8 +216,8 @@ function drawCenterCutLine(doc: jsPDF, cutY = 148.5): void {
 }
 
 /**
- * EN: Draws the compact official company header inside one half-sheet A4 voucher (`height: 22mm`).
- * PT: Renderiza o cabeçalho oficial compacto da empresa dentro de uma meia-folha A4 (`altura: 22mm`).
+ * EN: Draws the compact official company header on a clean white background with a subtle bottom divider (`height: 22mm`).
+ * PT: Renderiza o cabeçalho oficial compacto da empresa em fundo branco limpo com linha divisória sutil (`altura: 22mm`).
  */
 function drawHalfSheetCompanyHeader(
   doc: jsPDF,
@@ -227,17 +227,21 @@ function drawHalfSheetCompanyHeader(
   today: string,
   company?: Company
 ): void {
-  doc.setFillColor(15, 118, 110);
-  doc.roundedRect(12, offsetY, 186, 22, 2, 2, 'F');
-  doc.setTextColor(255, 255, 255);
+  // Subtle bottom divider line on clean white background (saves ink and keeps transparent logos crisp)
+  doc.setDrawColor(15, 118, 110);
+  doc.setLineWidth(0.6);
+  doc.line(12, offsetY + 22, 198, offsetY + 22);
+  doc.setLineWidth(0.2);
 
   if (company) {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10.5);
+    doc.setTextColor(15, 23, 42);
     doc.text((company.tradeName || company.legalName).slice(0, 58), 16, offsetY + 6.2);
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.2);
+    doc.setTextColor(51, 65, 85);
     const subInfo = [
       company.legalName && company.legalName !== company.tradeName ? company.legalName : null,
       company.document ? `CNPJ: ${company.document}` : null,
@@ -259,6 +263,7 @@ function drawHalfSheetCompanyHeader(
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
+    doc.setTextColor(15, 118, 110);
     doc.text(`${headingTitle}  •  ${viaLabel}  •  Emitido em ${formatDateBR(today)}`, 16, offsetY + 19.8);
 
     if (company.logoDataUrl && company.logoDataUrl.startsWith('data:image/')) {
@@ -271,9 +276,11 @@ function drawHalfSheetCompanyHeader(
   } else {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(11.5);
+    doc.setTextColor(15, 23, 42);
     doc.text(headingTitle, 16, offsetY + 8.5);
-    doc.setFont('helvetica', 'normal');
+    doc.setFont('helvetica', 'bold');
     doc.setFontSize(8);
+    doc.setTextColor(15, 118, 110);
     doc.text(`${viaLabel}  •  Emitido em ${formatDateBR(today)}`, 16, offsetY + 15.5);
   }
 }

@@ -122,46 +122,48 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
         <div className="p-6 space-y-5 overflow-y-auto">
           {/* Official Company Header */}
           {resolvedCompany && (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/30 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex items-center gap-3.5 min-w-0">
-                {resolvedCompany.logoDataUrl ? (
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/30 p-4 flex items-center gap-4">
+              {resolvedCompany.logoDataUrl ? (
+                <div className="w-20 h-14 shrink-0 flex items-center justify-center rounded-xl border border-slate-200 bg-white p-1.5">
                   <img
                     src={resolvedCompany.logoDataUrl}
-                    alt={resolvedCompany.tradeName}
-                    className="max-h-16 max-w-[130px] object-contain rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white dark:bg-slate-800 p-1 shrink-0"
+                    alt={resolvedCompany.tradeName || resolvedCompany.legalName}
+                    className="max-h-full max-w-full object-contain"
                   />
-                ) : (
-                  <div
-                    className="w-12 h-12 rounded-xl flex items-center justify-center text-white font-bold text-lg shrink-0 shadow-2xs"
-                    style={{ backgroundColor: resolvedCompany.color || '#0F766E' }}
-                  >
-                    {(resolvedCompany.tradeName || resolvedCompany.legalName || 'E').slice(0, 1).toUpperCase()}
-                  </div>
-                )}
-                <div className="min-w-0">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-teal-700 dark:text-teal-400">
-                    Empresa Emitente / Unidade
-                  </div>
-                  <h3 className="text-sm sm:text-base font-display font-bold text-slate-900 dark:text-white truncate">
-                    {resolvedCompany.tradeName || resolvedCompany.legalName}
-                  </h3>
-                  {resolvedCompany.legalName && resolvedCompany.tradeName && resolvedCompany.legalName !== resolvedCompany.tradeName && (
-                    <p className="text-xs text-slate-600 dark:text-slate-400 truncate">
-                      {resolvedCompany.legalName}
-                    </p>
-                  )}
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono-tabular flex flex-wrap gap-x-2.5 mt-0.5">
-                    {resolvedCompany.document && <span>CNPJ: {resolvedCompany.document}</span>}
-                    {resolvedCompany.stateRegistration && <span>IE: {resolvedCompany.stateRegistration}</span>}
-                  </div>
                 </div>
-              </div>
-
-              {companyAddress && (
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 text-left sm:text-right max-w-xs shrink-0 border-t sm:border-t-0 pt-2 sm:pt-0 border-slate-200 dark:border-slate-800">
-                  {companyAddress}
+              ) : (
+                <div
+                  className="w-20 h-14 shrink-0 rounded-xl flex items-center justify-center text-white font-bold text-lg shadow-2xs"
+                  style={{ backgroundColor: resolvedCompany.color || '#0F766E' }}
+                >
+                  {(resolvedCompany.tradeName || resolvedCompany.legalName || 'E').slice(0, 1).toUpperCase()}
                 </div>
               )}
+
+              <div className="flex-1 min-w-0 space-y-0.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-teal-700 dark:text-teal-400">
+                  Empresa Emitente / Unidade
+                </div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
+                  {resolvedCompany.tradeName || resolvedCompany.legalName}
+                </h3>
+                {(resolvedCompany.document || resolvedCompany.phone || resolvedCompany.stateRegistration) && (
+                  <div className="text-xs font-mono-tabular text-slate-600 dark:text-slate-300">
+                    {[
+                      resolvedCompany.document ? `CNPJ: ${resolvedCompany.document}` : null,
+                      resolvedCompany.phone ? `Tel: ${resolvedCompany.phone}` : null,
+                      resolvedCompany.stateRegistration ? `IE: ${resolvedCompany.stateRegistration}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' • ')}
+                  </div>
+                )}
+                {companyAddress && (
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    {companyAddress}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
