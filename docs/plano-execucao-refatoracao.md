@@ -24,7 +24,7 @@ Transformar o **FluxoClaro** em um sistema financeiro modular, de fácil manuten
 [✅ Fase 9: Multi-Empresas]   -> Concluída com Sucesso (9.1, 9.2 e 9.3: Entidades, RBAC, CNPJ Alfanumérico, Trava Anti-Fraude e Modais)
 [✅ Fase 10: Central & Licença]-> Concluída com Sucesso (10.1 Central de Atualizações e Auto-Update; 10.2 Sistema de Licenciamento e Liberação)
 [✅ Fase 11: XML & Telas]     -> Concluída com Sucesso (11.1 Evolução do XML, Baixas e Recibo 2 Vias; 11.2 Modularização das Telas Restantes)
-[📋 Fase 12: Auditoria UI]    -> Pente fino de padronização em 100% dos botões, inputs, pills e drawers
+[✅ Fase 12: Auditoria UI]    -> Concluída com Sucesso (Tabela Compacta, Logo+Cor Lado a Lado, XML Inteligente e Design System)
 ```
 
 ---
@@ -354,14 +354,20 @@ Decomposição arquitetural para modularizar e reduzir para menos de 200 linhas 
 
 ---
 
-## 🎨 FASE 12: Auditoria Geral de Consistência e Padronização do Frontend
+## ✅ FASE 12: Concluída com Sucesso (Auditoria Geral de Consistência, Tabela Compacta e Refinamentos UI)
 
-Realizar um pente fino em 100% dos componentes de interface para garantir aderência ao Design System (`guia-design-system-e-motion.md`):
-- **Botões:** Unificação estrita de botões primários (Teal `bg-teal-700`), secundários (outline) e botões utilitários de consulta (`[ Consultar ]`).
-- **Controles Segmentados:** Padronização visual de todas as pílulas de seleção (PF/PJ, Cliente/Fornecedor/Ambos, A Pagar/A Receber).
-- **Consistência de Drawers e Modais:** Garantir que todos os drawers e modais tenham o mesmo padrão de abas, espaçamentos, títulos e fechamento no ESC.
-- **Auditoria de Mensagens de Erro:** Varredura para certificar que nenhum erro de validação fique oculto atrás de backdrops ou fora da área visível do formulário.
-- **Tipografia Numérica:** Garantir a presença de `font-mono-tabular` em todas as tabelas, extratos, relatórios e contadores.
+Pente fino em 100% dos componentes de interface para aderência ao Design System (`guia-design-system-e-motion.md`) e melhorias de densidade visual e produtividade:
+- **Tabela de Contas P/R Ultra-Compacta (`RowActionsMenu.tsx` & `TransactionTable.tsx`):**
+  - Substituição dos 6 ícones soltos de ação por apenas 2 botões compactos no desktop: `[ ✅ ]` (Baixar/Reabrir) + `[ ••• ]` (`RowActionsMenu` com posicionamento inteligente, fechamento no `ESC`/click-outside e rótulos claros).
+  - Compactação da coluna `DESCRIÇÃO / DOCUMENTO` em no máximo 2 linhas limpas (sem duplicar o nome do contato e com `truncate` + tooltip completo), reduzindo o padding vertical (`py-2.5`) e dobrando a quantidade de lançamentos visíveis na tela.
+- **Cadastro de Minha Empresa (`CompaniesSettingsTab.tsx`):**
+  - Upload de Logotipo e Seletor de Cores posicionados lado a lado (`grid-cols-1 md:grid-cols-2`), economizando altura vertical no drawer.
+- **Importador XML (`useXmlImport.ts`, `XmlDestinationFields.tsx`, `XmlImportModal.tsx`):**
+  - Recálculo inteligente no `[ + Adicionar Parcela ]`: quando a NF já está fechada (`remainingCents <= 0`), rateia automaticamente o valor total da NF igualmente pelo novo número de parcelas via `distributeCents` (mantendo o batimento verde 100% conferido).
+  - Campo editável **"Descrição padrão do lançamento"** propagando alterações para todas as parcelas da nota preservando `(1/N)...(N/N)`.
+- **Auditoria do Design System:**
+  - Fechamento via tecla `ESC` em modais/drawers, semântica acessível (`role="tablist"`, `role="tab"`, `aria-selected`), `type="button"` explícito, botões primários Teal e `font-mono-tabular` nos valores monetários.
+- **Validação:** 127 testes passando no Vitest (100% verde em 16 arquivos), 0 erros de TypeScript (`npm run lint`).
 
 ---
 

@@ -505,4 +505,71 @@ describe('XmlImport & Financial Integrity Suite (Phase 11.1.2)', () => {
     );
     expect(screen.getByTestId('xml-reconciliation-exact-badge')).toBeInTheDocument();
   });
+
+  it('XmlImportModal recalculates installments equally on [+ Adicionar Parcela] when balanced and propagates edited default description', async () => {
+    const onImport = vi.fn();
+    const onClose = vi.fn();
+
+    const cashNfeXml = `
+      <NFe>
+        <infNFe>
+          <ide><nNF>362506</nNF><tpNF>1</tpNF><dhEmi>2026-11-25</dhEmi></ide>
+          <emit><CNPJ>12345678000195</CNPJ><xNome>FORNECEDOR UM LTDA</xNome></emit>
+          <dest><CNPJ>98765432000188</CNPJ><xNome>GENUINA COMERCIAL LINENSE</xNome></dest>
+          <total><ICMSTot><vNF>1300.00</vNF></ICMSTot></total>
+        </infNFe>
+      </NFe>
+    `;
+
+    const { container } = render(
+      <XmlImportModal
+        userId="user-1"
+        categories={mockCategories}
+        contacts={mockContacts}
+        companies={[mockCompany]}
+        selectedCompanyId="all"
+        existingTransactions={[]}
+        onClose={onClose}
+        onImport={onImport}
+        onCreateContact={vi.fn()}
+      />
+    );
+
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(fileInput, {
+      target: { files: [new File([cashNfeXml], 'nf-362506.xml', { type: 'text/xml' })] },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('xml-default-description-input')).toBeInTheDocument();
+    });
+
+    // 1. NF starts at 1x of R$ 1.300,00 (100% Conferido). Click [+ Adicionar Parcela] -> recalculates to 2x of R$ 650,00!
+    fireEvent.click(screen.getByTestId('xml-add-installment-btn'));
+
+    const amountInputs = container.querySelectorAll('input[data-testid^="xml-amount-input-"]');
+    expect(amountInputs).toHaveLength(2);
+    expect((amountInputs[0] as HTMLInputElement).value).toBe('650,00');
+    expect((amountInputs[1] as HTMLInputElement).value).toBe('650,00');
+    expect(screen.getByTestId('xml-reconciliation-exact-badge')).toHaveTextContent(
+      /Valores Batendo \(100% Conferido\)/i
+    );
+
+    // 2. Edit default description -> propagates to all installments preserving (1/2) and (2/2)
+    const descInput = screen.getByTestId('xml-default-description-input');
+    fireEvent.change(descInput, { target: { value: 'Compra Lubrificantes NF 362506' } });
+
+    expect(screen.getByText('Compra Lubrificantes NF 362506 (1/2)')).toBeInTheDocument();
+    expect(screen.getByText('Compra Lubrificantes NF 362506 (2/2)')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('xml-confirm-import-btn'));
+    expect(onImport).toHaveBeenCalledTimes(1);
+    const imported = onImport.mock.calls[0][0] as Transaction[];
+    expect(imported).toHaveLength(2);
+    expect(imported.map((t) => t.amountCents)).toEqual([65000, 65000]);
+    expect(imported.map((t) => t.description)).toEqual([
+      'Compra Lubrificantes NF 362506 (1/2)',
+      'Compra Lubrificantes NF 362506 (2/2)',
+    ]);
+  });
 });

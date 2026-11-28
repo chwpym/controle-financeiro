@@ -136,6 +136,18 @@ export const CompaniesSettingsTab: React.FC<CompaniesSettingsTabProps> = ({
     }
   }, [initialCompanies]);
 
+  useEffect(() => {
+    if (!drawerOpen && !companyToDelete) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (companyToDelete) setCompanyToDelete(null);
+        else if (drawerOpen) setDrawerOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [drawerOpen, companyToDelete]);
+
   // Handle open Drawer for Create
   const handleOpenCreate = () => {
     setForm(emptyForm);
@@ -747,11 +759,17 @@ export const CompaniesSettingsTab: React.FC<CompaniesSettingsTabProps> = ({
             </div>
 
             {/* Navigation Tabs */}
-            <div className="flex border-b border-slate-200 dark:border-slate-800 px-6 bg-slate-50/50 dark:bg-slate-950/20">
+            <div
+              role="tablist"
+              aria-label="Seções do cadastro da empresa"
+              className="flex border-b border-slate-200 dark:border-slate-800 px-6 bg-slate-50/50 dark:bg-slate-950/20"
+            >
               <button
                 type="button"
+                role="tab"
+                aria-selected={activeDrawerTab === 'general'}
                 onClick={() => setActiveDrawerTab('general')}
-                className={`py-3 px-4 text-xs font-semibold border-b-2 transition-colors ${
+                className={`py-3 px-4 text-xs font-semibold border-b-2 transition-colors cursor-pointer ${
                   activeDrawerTab === 'general'
                     ? 'border-teal-600 text-teal-700 dark:text-teal-400'
                     : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-300'
@@ -761,8 +779,10 @@ export const CompaniesSettingsTab: React.FC<CompaniesSettingsTabProps> = ({
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={activeDrawerTab === 'address'}
                 onClick={() => setActiveDrawerTab('address')}
-                className={`py-3 px-4 text-xs font-semibold border-b-2 transition-colors ${
+                className={`py-3 px-4 text-xs font-semibold border-b-2 transition-colors cursor-pointer ${
                   activeDrawerTab === 'address'
                     ? 'border-teal-600 text-teal-700 dark:text-teal-400'
                     : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-300'
@@ -795,109 +815,111 @@ export const CompaniesSettingsTab: React.FC<CompaniesSettingsTabProps> = ({
               {/* TAB 1: Geral & Contato */}
               {activeDrawerTab === 'general' && (
                 <div className="space-y-4">
-                  {/* Logo Upload Section */}
-                  <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/30 space-y-3">
-                    <label className="block text-xs font-semibold text-slate-900 dark:text-white">
-                      Logotipo da Empresa
-                    </label>
-                    <div className="flex items-center gap-4">
-                      {form.logoDataUrl ? (
-                        <div className="relative w-20 h-20 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 flex items-center justify-center overflow-hidden p-1 shrink-0">
-                          <img
-                            src={form.logoDataUrl}
-                            alt="Pré-visualização do logotipo"
-                            className="w-full h-full object-contain"
-                            data-testid="logo-preview-image"
-                          />
-                        </div>
-                      ) : (
-                        <div className="w-20 h-20 rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 flex flex-col items-center justify-center text-slate-400 dark:text-slate-500 shrink-0">
-                          <ImageIcon className="w-7 h-7" />
-                          <span className="text-[10px] mt-1">Sem logo</span>
-                        </div>
-                      )}
+                  {/* Logo Upload + Identification Color Tag Side-by-Side */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+                    {/* Logo Upload Section */}
+                    <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/30 space-y-3">
+                      <label className="block text-xs font-semibold text-slate-900 dark:text-white">
+                        Logotipo da Empresa
+                      </label>
+                      <div className="flex items-center gap-3">
+                        {form.logoDataUrl ? (
+                          <div className="relative w-16 h-16 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 flex items-center justify-center overflow-hidden p-1 shrink-0">
+                            <img
+                              src={form.logoDataUrl}
+                              alt="Pré-visualização do logotipo"
+                              className="w-full h-full object-contain"
+                              data-testid="logo-preview-image"
+                            />
+                          </div>
+                        ) : (
+                          <div className="w-16 h-16 rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 flex flex-col items-center justify-center text-slate-400 dark:text-slate-500 shrink-0">
+                            <ImageIcon className="w-6 h-6" />
+                            <span className="text-[10px] mt-0.5">Sem logo</span>
+                          </div>
+                        )}
 
-                      <div className="flex-1 space-y-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <input
-                            id={fileInputId}
-                            type="file"
-                            accept="image/png,image/jpeg,image/webp,image/svg+xml"
-                            onChange={handleLogoFileChange}
-                            className="hidden"
-                          />
-                          <label
-                            htmlFor={fileInputId}
-                            className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-2xs transition-colors"
-                          >
-                            <Upload className="w-3.5 h-3.5" />
-                            <span>{form.logoDataUrl ? 'Trocar Logotipo' : 'Enviar Logotipo'}</span>
-                          </label>
-
-                          {form.logoDataUrl && (
-                            <button
-                              type="button"
-                              onClick={handleRemoveLogo}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-200 dark:border-red-900/50 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
+                        <div className="flex-1 min-w-0 space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <input
+                              id={fileInputId}
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                              onChange={handleLogoFileChange}
+                              className="hidden"
+                            />
+                            <label
+                              htmlFor={fileInputId}
+                              className="cursor-pointer inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-2xs transition-colors"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
-                              <span>Remover</span>
-                            </button>
-                          )}
+                              <Upload className="w-3.5 h-3.5" />
+                              <span>{form.logoDataUrl ? 'Trocar Logotipo' : 'Enviar Logotipo'}</span>
+                            </label>
+
+                            {form.logoDataUrl && (
+                              <button
+                                type="button"
+                                onClick={handleRemoveLogo}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-200 dark:border-red-900/50 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Remover</span>
+                              </button>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-tight">
+                            PNG, JPG, WebP ou SVG (máx. 2MB).
+                          </p>
                         </div>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-tight">
-                          Formatos aceitos: PNG, JPG, WebP ou SVG (máx. 2MB). Convertido com segurança para visualização imediata.
-                        </p>
                       </div>
                     </div>
-                  </div>
 
-                  {/* Identification Color Tag */}
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                      Cor da Tag de Identificação Visual
-                    </label>
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
-                      <span className="text-xs text-slate-500 dark:text-slate-400 inline-flex items-center gap-1">
-                        <Palette className="w-3.5 h-3.5" />
-                        Cor:
-                      </span>
-                      {COLOR_PRESETS.map((color) => (
-                        <button
-                          key={color}
-                          type="button"
-                          onClick={() => setForm((prev) => ({ ...prev, color }))}
-                          aria-label={`Selecionar cor ${color}`}
-                          className={`w-6 h-6 rounded-full border-2 transition-transform cursor-pointer ${
-                            form.color.toUpperCase() === color.toUpperCase()
-                              ? 'border-slate-900 dark:border-white scale-110 shadow-xs'
-                              : 'border-transparent hover:scale-105'
-                          }`}
-                          style={{ backgroundColor: color }}
-                        />
-                      ))}
-                      <label
-                        title="Escolher qualquer cor personalizada"
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-[11px] font-mono-tabular cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800"
-                      >
-                        <input
-                          type="color"
-                          value={/^#[0-9A-Fa-f]{6}$/.test(form.color) ? form.color : '#0F766E'}
-                          onChange={(e) => setForm((prev) => ({ ...prev, color: e.target.value.toUpperCase() }))}
-                          className="w-5 h-5 rounded cursor-pointer border-0 p-0 bg-transparent"
-                          data-testid="company-color-picker"
-                        />
-                        <span>Personalizada</span>
+                    {/* Identification Color Tag */}
+                    <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/30 space-y-2.5">
+                      <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-white">
+                        <Palette className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
+                        Cor da Tag de Identificação
                       </label>
-                      <input
-                        type="text"
-                        value={form.color}
-                        onChange={(e) => setForm((prev) => ({ ...prev, color: e.target.value }))}
-                        maxLength={7}
-                        aria-label="Código hexadecimal da cor da empresa"
-                        data-testid="company-color-hex-input"
-                        className="w-20 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-mono-tabular uppercase"
-                      />
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {COLOR_PRESETS.map((color) => (
+                          <button
+                            key={color}
+                            type="button"
+                            onClick={() => setForm((prev) => ({ ...prev, color }))}
+                            aria-label={`Selecionar cor ${color}`}
+                            className={`w-5 h-5 rounded-full border-2 transition-transform cursor-pointer ${
+                              form.color.toUpperCase() === color.toUpperCase()
+                                ? 'border-slate-900 dark:border-white scale-110 shadow-xs'
+                                : 'border-transparent hover:scale-105'
+                            }`}
+                            style={{ backgroundColor: color }}
+                          />
+                        ))}
+                      </div>
+                      <div className="flex items-center gap-2 pt-0.5">
+                        <label
+                          title="Escolher qualquer cor personalizada"
+                          className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-[11px] font-mono-tabular cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800"
+                        >
+                          <input
+                            type="color"
+                            value={/^#[0-9A-Fa-f]{6}$/.test(form.color) ? form.color : '#0F766E'}
+                            onChange={(e) => setForm((prev) => ({ ...prev, color: e.target.value.toUpperCase() }))}
+                            className="w-4 h-4 rounded cursor-pointer border-0 p-0 bg-transparent"
+                            data-testid="company-color-picker"
+                          />
+                          <span>Personalizada</span>
+                        </label>
+                        <input
+                          type="text"
+                          value={form.color}
+                          onChange={(e) => setForm((prev) => ({ ...prev, color: e.target.value }))}
+                          maxLength={7}
+                          aria-label="Código hexadecimal da cor da empresa"
+                          data-testid="company-color-hex-input"
+                          className="w-20 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-mono-tabular uppercase"
+                        />
+                      </div>
                     </div>
                   </div>
 

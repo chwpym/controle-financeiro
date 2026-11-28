@@ -9,7 +9,7 @@
  *     Tabela de Parcelas Inline com Ajustes Comerciais e Visão em Massa (Multi-XML).
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, FileCode2, Layers, X } from 'lucide-react';
 import type { Category, Company, Contact, Transaction } from '../types';
 import { api, ApiError } from '../utils/api';
@@ -90,6 +90,8 @@ export const XmlImportModal: React.FC<XmlImportModalProps> = (props) => {
     setCategoryId,
     contactId,
     setContactId,
+    defaultDescription,
+    setDefaultDescription,
     excludedIds,
     setExcludedIds,
     creatingContact,
@@ -139,6 +141,16 @@ export const XmlImportModal: React.FC<XmlImportModalProps> = (props) => {
     () => findDuplicateContactDocument(contacts, contactForm.document, contactForm.id),
     [contacts, contactForm.document, contactForm.id]
   );
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !contactDrawerOpen) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [contactDrawerOpen, onClose]);
 
   const handleOpenContactDrawer = () => {
     setContactFeedback(null);
@@ -357,9 +369,15 @@ export const XmlImportModal: React.FC<XmlImportModalProps> = (props) => {
 
             {/* Pre-Upload Operation Toggle (shown when no XML is loaded yet) */}
             {entries.length === 0 && (
-              <div className="flex p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
+              <div
+                role="tablist"
+                aria-label="Tipo de operação da importação XML"
+                className="flex p-1 bg-slate-100 dark:bg-slate-800 rounded-xl"
+              >
                 <button
                   type="button"
+                  role="tab"
+                  aria-selected={txType === 'payable'}
                   onClick={() => handleTypeChange('payable')}
                   className={`flex-1 py-2 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                     txType === 'payable'
@@ -371,6 +389,8 @@ export const XmlImportModal: React.FC<XmlImportModalProps> = (props) => {
                 </button>
                 <button
                   type="button"
+                  role="tab"
+                  aria-selected={txType === 'receivable'}
                   onClick={() => handleTypeChange('receivable')}
                   className={`flex-1 py-2 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                     txType === 'receivable'
@@ -469,6 +489,8 @@ export const XmlImportModal: React.FC<XmlImportModalProps> = (props) => {
                       contacts={contacts}
                       contactId={contactId}
                       onChangeContact={setContactId}
+                      defaultDescription={defaultDescription}
+                      onChangeDefaultDescription={setDefaultDescription}
                       showValidationHint
                     />
 

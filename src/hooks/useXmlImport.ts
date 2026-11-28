@@ -52,6 +52,7 @@ export interface XmlInvoiceEntry {
   companyId: string;
   categoryId: string;
   contactId: string;
+  defaultDescription: string;
   editedItems: ParsedXmlPreviewItem[];
   excludedIds: Set<string>;
   mapping: GenericXmlMapping;
@@ -132,6 +133,10 @@ function getReasonLabel(type: XmlAdjustmentType, reasonValue: string): string {
   return '';
 }
 
+function stripInstallmentSuffix(desc: string): string {
+  return desc.replace(/\s*\(\d+\/\d+\)$/, '').trim();
+}
+
 /**
  * EN: Re-indexes installment numbers, totals, shared group ID, and description `(i/N)` suffixes.
  * PT: Re-indexa numeração de parcelas, total, `installmentGroupId` compartilhado e sufixos `(i/N)`.
@@ -139,13 +144,15 @@ function getReasonLabel(type: XmlAdjustmentType, reasonValue: string): string {
 function reindexXmlPreviewItems(
   items: ParsedXmlPreviewItem[],
   analysis: XmlAnalysisResult | null,
-  txType: TransactionType
+  txType: TransactionType,
+  customBaseDescription?: string
 ): ParsedXmlPreviewItem[] {
   const count = items.length;
   const groupId = count > 1 ? items[0]?.installmentGroupId || crypto.randomUUID() : null;
+  const trimmedCustom = customBaseDescription?.trim();
 
   return items.map((item, idx) => {
-    const cleanBaseDesc = item.description.replace(/\s*\(\d+\/\d+\)$/, '').trim();
+    const cleanBaseDesc = trimmedCustom || stripInstallmentSuffix(item.description);
     const nextNumber = idx + 1;
     const baseItem: ParsedXmlPreviewItem = {
       ...item,
@@ -156,7 +163,14 @@ function reindexXmlPreviewItems(
     };
 
     if (analysis && analysis.kind !== 'generic') {
-      return adaptXmlItemsForType(analysis, [baseItem], txType)[0];
+      const adapted = adaptXmlItemsForType(analysis, [baseItem], txType)[0];
+      if (trimmedCustom) {
+        return {
+          ...adapted,
+          description: count > 1 ? `${trimmedCustom} (${nextNumber}/${count})` : trimmedCustom,
+        };
+      }
+      return adapted;
     }
     return baseItem;
   });
@@ -209,6 +223,7 @@ export function useXmlImport({
           companyId: '',
           categoryId: '',
           contactId: '',
+          defaultDescription: '',
           editedItems: [],
           excludedIds: new Set(),
           mapping: {
@@ -240,6 +255,7 @@ export function useXmlImport({
           companyId: detection.companyId,
           categoryId: defaultCat,
           contactId: '',
+          defaultDescription: mappedItems[0] ? stripInstallmentSuffix(mappedItems[0].description) : '',
           editedItems: mappedItems,
           excludedIds: new Set(),
           mapping,
@@ -270,6 +286,7 @@ export function useXmlImport({
         companyId: detection.companyId,
         categoryId: suggestedCatId,
         contactId: matchedContact ? matchedContact.id : '',
+        defaultDescription: adaptedItems[0] ? stripInstallmentSuffix(adaptedItems[0].description) : '',
         editedItems: adaptedItems,
         excludedIds: new Set(),
         mapping: {
@@ -496,6 +513,25 @@ export function useXmlImport({
     [updateActiveEntry]
   );
 
+  const setDefaultDescription = useCallback(
+    (newDescription: string) => {
+      updateActiveEntry((entry) => {
+        const count = entry.editedItems.length;
+        const base = stripInstallmentSuffix(newDescription);
+        const nextItems = entry.editedItems.map((item, idx) => ({
+          ...item,
+          description: count > 1 ? `${base} (${idx + 1}/${count})` : base,
+        }));
+        return {
+          ...entry,
+          defaultDescription: newDescription,
+          editedItems: nextItems,
+        };
+      });
+    },
+    [updateActiveEntry]
+  );
+
   const setMapping = useCallback(
     (newMapping: GenericXmlMapping) => {
       updateActiveEntry((entry) => {
@@ -589,26 +625,26 @@ export function useXmlImport({
   );
 
   /**
-   * EN: Adds a new manual installment row (`[ + Adicionar Parcela ]`) carrying the remaining
-   *     balance needed to close the NF total (or equal fallback) and due date `+30 days` from the last row.
-   * PT: Adiciona uma nova parcela (`[ + Adicionar Parcela ]`) preenchida automaticamente com o saldo
-   *     restante que falta para fechar a NF e vencimento para `+30 dias` da última parcela.
+   * EN: Adds a new manual installment row (`[ + Adicionar Parcela ]`):
+   *     - If `remainingCents > 0`, fills the new row with the exact remaining balance.
+   *     - If `remainingCents <= 0` (invoice already balanced), recalculates and splits
+   *       `targetInvoiceCents` equally across `currentSelected.length + 1` installments
+   *       using exact integer cent math (`distributeCents`), placing remainder on the 1st row.
+   * PT: Adiciona uma nova parcela (`[ + Adicionar Parcela ]`):
+   *     - Se `remainingCents > 0`, preenche a nova parcela com o saldo restante exato.
+   *     - Se `remainingCents <= 0` (NF já fechada), recalcula e rateia `targetInvoiceCents`
+   *       igualmente entre `currentSelected.length + 1` parcelas via centavos inteiros.
    */
   const handleAddInstallment = useCallback(() => {
     updateActiveEntry((entry) => {
       const currentSelected = entry.editedItems.filter((it) => !entry.excludedIds.has(it.tempId));
       const sumSelectedCents = currentSelected.reduce((s, it) => s + Math.round(it.amountCents), 0);
       const targetInvoiceCents =
-        entry.analysis && entry.analysis.kind !== 'generic'
+        entry.analysis && entry.analysis.kind !== 'generic' && entry.analysis.invoiceTotalCents > 0
           ? Math.round(entry.analysis.invoiceTotalCents)
           : sumSelectedCents;
 
       const remainingCents = Math.round(targetInvoiceCents - sumSelectedCents);
-      const newAmountCents =
-        remainingCents > 0
-          ? remainingCents
-          : Math.max(100, entry.editedItems[entry.editedItems.length - 1]?.amountCents || 100);
-
       const lastItem = entry.editedItems[entry.editedItems.length - 1];
       const baseDueDate = lastItem?.dueDate || todayISO();
       const nextDueDate = addDaysISO(baseDueDate, 30);
@@ -627,9 +663,28 @@ export function useXmlImport({
               : `Parc ${nextIndex}`
             : lastItem?.documentNumber || '';
 
+      let updatedExisting = entry.editedItems;
+      let newAmountCents: number;
+
+      if (remainingCents > 0) {
+        newAmountCents = remainingCents;
+      } else {
+        const nextCount = currentSelected.length + 1;
+        const totalToSplit = targetInvoiceCents > 0 ? targetInvoiceCents : Math.max(nextCount, sumSelectedCents);
+        const shares = distributeCents(totalToSplit, nextCount);
+        let shareIdx = 0;
+        updatedExisting = entry.editedItems.map((item) => {
+          if (entry.excludedIds.has(item.tempId)) return item;
+          const amountCents = shares[shareIdx] ?? item.amountCents;
+          shareIdx += 1;
+          return { ...item, amountCents };
+        });
+        newAmountCents = shares[shares.length - 1] ?? Math.max(100, lastItem?.amountCents || 100);
+      }
+
       const newItem: ParsedXmlPreviewItem = {
         tempId: crypto.randomUUID(),
-        description: lastItem?.description || 'Parcela XML',
+        description: entry.defaultDescription || lastItem?.description || 'Parcela XML',
         amountCents: newAmountCents,
         dueDate: nextDueDate,
         issueDate: lastItem?.issueDate || todayISO(),
@@ -645,9 +700,10 @@ export function useXmlImport({
       };
 
       const reindexed = reindexXmlPreviewItems(
-        [...entry.editedItems, newItem],
+        [...updatedExisting, newItem],
         entry.analysis,
-        entry.txType
+        entry.txType,
+        entry.defaultDescription
       );
 
       return {
@@ -712,7 +768,12 @@ export function useXmlImport({
           };
         });
 
-        const reindexed = reindexXmlPreviewItems(generated, entry.analysis, entry.txType);
+        const reindexed = reindexXmlPreviewItems(
+          generated,
+          entry.analysis,
+          entry.txType,
+          entry.defaultDescription
+        );
         return {
           ...entry,
           editedItems: reindexed,
@@ -734,7 +795,12 @@ export function useXmlImport({
         const filtered = entry.editedItems.filter((it) => it.tempId !== tempId);
         const nextExcluded = new Set(entry.excludedIds);
         nextExcluded.delete(tempId);
-        const reindexed = reindexXmlPreviewItems(filtered, entry.analysis, entry.txType);
+        const reindexed = reindexXmlPreviewItems(
+          filtered,
+          entry.analysis,
+          entry.txType,
+          entry.defaultDescription
+        );
         return {
           ...entry,
           editedItems: reindexed,
@@ -996,6 +1062,8 @@ export function useXmlImport({
     setCategoryId,
     contactId: activeEntry?.contactId || '',
     setContactId,
+    defaultDescription: activeEntry?.defaultDescription || '',
+    setDefaultDescription,
     excludedIds: activeEntry?.excludedIds || new Set<string>(),
     setExcludedIds,
     creatingContact,
