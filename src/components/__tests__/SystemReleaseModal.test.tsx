@@ -46,6 +46,7 @@ vi.mock('../../utils/api', () => ({
     getAdminLicenses: vi.fn(),
     renewAdminLicense: vi.fn(),
     generateLicenseCode: vi.fn(),
+    toggleCompanyLicenseBlock: vi.fn(),
   },
 }));
 
@@ -397,5 +398,83 @@ describe('SystemReleaseModal & Gestão Master de Licenças (Fase 10.2)', () => {
       '039K-ABCD-EFGH-IJKL'
     );
     expect(screen.getByTestId('generated-license-valid-until')).toHaveTextContent('28/02/2027');
+  });
+
+  it('permite ao Usuário Master bloquear (com confirmação) e desbloquear a licença de uma empresa', async () => {
+    const masterUser: UserProfile = {
+      id: 'master-1',
+      username: 'master',
+      displayName: 'Administrador Master',
+      role: 'master',
+      status: 'active',
+      createdAt: '2026-01-01T00:00:00Z',
+      lastLoginAt: null,
+      canDelete: true,
+    };
+
+    const summary: AdminSummary = {
+      totalUsers: 1,
+      activeUsers: 1,
+      suspendedUsers: 0,
+      masterAndAdminCount: 1,
+      totalTransactions: 10,
+      totalPendingCents: 100000,
+    };
+
+    const activeRow: AdminLicenseRow = {
+      companyId: 'comp-main',
+      legalName: 'FluxoClaro Tecnologia Financeira Ltda',
+      tradeName: 'FluxoClaro Matriz (Demo Full)',
+      cnpj: 'FC.202.6BR/0001-64',
+      validUntil: '2026-12-30',
+      daysRemaining: 36,
+      isValid: true,
+      isExpired: false,
+      isBlocked: false,
+      licenseStatus: 'active',
+      updatedAt: '2026-11-24T10:00:00Z',
+    };
+
+    const blockedRow: AdminLicenseRow = {
+      ...activeRow,
+      isValid: false,
+      isExpired: true,
+      isBlocked: true,
+      licenseStatus: 'blocked',
+    };
+
+    (api.getAdminUsers as any).mockResolvedValue({ users: [], summary });
+    (api.getCompanies as any).mockResolvedValue({ companies: [mockCompany] });
+    (api.getAdminLicenses as any)
+      .mockResolvedValueOnce({ licenses: [activeRow], systemDate: '2026-11-24' })
+      .mockResolvedValueOnce({ licenses: [blockedRow], systemDate: '2026-11-24' })
+      .mockResolvedValueOnce({ licenses: [activeRow], systemDate: '2026-11-24' });
+
+    (api.toggleCompanyLicenseBlock as any)
+      .mockResolvedValueOnce({ ...mockValidLicenseStatus, isValid: false, isExpired: true, isBlocked: true })
+      .mockResolvedValueOnce({ ...mockValidLicenseStatus, isValid: true, isExpired: false, isBlocked: false });
+
+    const onNotifyMock = vi.fn();
+
+    render(<AdminView currentUser={masterUser} onNotify={onNotifyMock} />);
+
+    fireEvent.click(await screen.findByTestId('admin-tab-licenses'));
+
+    // 1. Click [🔒 Bloquear] -> opens confirmation modal -> confirm
+    fireEvent.click(await screen.findByTestId('block-license-comp-main'));
+    expect(await screen.findByTestId('block-license-confirm-modal')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('confirm-block-license-btn'));
+
+    await waitFor(() => {
+      expect(api.toggleCompanyLicenseBlock).toHaveBeenCalledWith('comp-main', false);
+    });
+    expect(await screen.findByTestId('status-blocked-comp-main')).toHaveTextContent(/Bloqueada/i);
+
+    // 2. Click [🔓 Desbloquear] -> reactivates in 1 click
+    fireEvent.click(await screen.findByTestId('unblock-license-comp-main'));
+    await waitFor(() => {
+      expect(api.toggleCompanyLicenseBlock).toHaveBeenCalledWith('comp-main', true);
+    });
+    expect(await screen.findByTestId('block-license-comp-main')).toBeInTheDocument();
   });
 });

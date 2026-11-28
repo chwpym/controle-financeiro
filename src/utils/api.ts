@@ -294,6 +294,16 @@ export const api = {
     });
   },
   /**
+   * EN: Manually blocks or unblocks a company's license (Master-only).
+   * PT: Bloqueia ou desbloqueia manualmente a licença de uma empresa (exclusivo Master).
+   */
+  toggleCompanyLicenseBlock(companyId: string, isActive: boolean): Promise<LicenseStatusResponse> {
+    return request<LicenseStatusResponse>('/api/admin/licenses/toggle-block', {
+      method: 'POST',
+      body: JSON.stringify({ companyId, isActive }),
+    });
+  },
+  /**
    * EN: Generates a signed emergency release code for a company valid for `days` days.
    * PT: Gera um código assinado de liberação de emergência para envio manual ao cliente.
    */

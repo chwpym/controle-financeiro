@@ -368,14 +368,14 @@ export const SettleModal: React.FC<SettleModalProps> = ({
             </label>
           )}
 
-          <div className="pt-2 flex items-center justify-between gap-2">
+          <div className="pt-2 flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2">
             <div className="text-xs font-mono-tabular text-slate-600 dark:text-slate-300">
               Baixar agora:{' '}
               <strong className="text-slate-900 dark:text-white">
                 {formatBRL(effectivePaidCents > 0 ? effectivePaidCents : netFullAmountCents)}
               </strong>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center gap-2">
               <button
                 type="button"
                 onClick={onClose}

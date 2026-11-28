@@ -181,6 +181,7 @@ export interface LicenseStatusResponse {
   cnpj: string;
   isValid: boolean;
   isExpired: boolean;
+  isBlocked?: boolean;
   daysRemaining: number;
   validUntil: string;
   systemDate: string;
@@ -210,7 +211,8 @@ export interface AdminLicenseRow {
   daysRemaining: number;
   isValid: boolean;
   isExpired: boolean;
-  licenseStatus: 'active' | 'expiring_soon' | 'expired';
+  isBlocked?: boolean;
+  licenseStatus: 'active' | 'expiring_soon' | 'expired' | 'blocked';
   updatedAt: string;
 }
 

@@ -26,6 +26,7 @@ import {
   ensureLicenseForCompany,
   renewCompanyLicense,
   seedDefaultCompanyForUser,
+  setCompanyLicenseActive,
   type DbSystemLicense,
 } from '../db';
 import {
@@ -189,6 +190,7 @@ export function buildCompanyLicenseStatus(company: CompanyBasicRow) {
     cnpj: displayCnpj,
     isValid,
     isExpired,
+    isBlocked: !isActive,
     daysRemaining,
     validUntil: lic.valid_until,
     systemDate,
@@ -351,12 +353,15 @@ adminLicenseRouter.get('/', (_req: AuthedRequest, res: Response): void => {
     const lic = ensureLicenseForCompany(comp.id, 365)!;
     const daysRemaining = calculateDaysRemaining(lic.valid_until, systemDate);
     const isActive = lic.is_active !== 0;
+    const isBlocked = !isActive;
     const isExpired = !isActive || daysRemaining < 0;
-    const statusLabel: 'active' | 'expiring_soon' | 'expired' = isExpired
-      ? 'expired'
-      : daysRemaining <= 5
-        ? 'expiring_soon'
-        : 'active';
+    const statusLabel: 'active' | 'expiring_soon' | 'expired' | 'blocked' = isBlocked
+      ? 'blocked'
+      : isExpired
+        ? 'expired'
+        : daysRemaining <= 5
+          ? 'expiring_soon'
+          : 'active';
 
     return {
       companyId: comp.id,
@@ -367,6 +372,7 @@ adminLicenseRouter.get('/', (_req: AuthedRequest, res: Response): void => {
       daysRemaining,
       isValid: !isExpired,
       isExpired,
+      isBlocked,
       licenseStatus: statusLabel,
       updatedAt: lic.updated_at,
     };
@@ -399,6 +405,39 @@ adminLicenseRouter.post('/renew', (req: AuthedRequest, res: Response): void => {
   }
 
   renewCompanyLicense(companyId, days);
+  const status = buildCompanyLicenseStatus(company);
+  res.json(status);
+});
+
+/**
+ * POST /api/admin/licenses/toggle-block
+ * EN: Manually blocks or unblocks a company's license (Master-only).
+ * PT: Bloqueia ou desbloqueia manualmente a licença de uma empresa (exclusivo Master).
+ */
+adminLicenseRouter.post('/toggle-block', (req: AuthedRequest, res: Response): void => {
+  if (req.authUser?.role !== 'master') {
+    res.status(403).json({ error: 'Apenas o usuário Master pode bloquear ou desbloquear licenças.' });
+    return;
+  }
+
+  const companyId = String(req.body?.companyId || '').trim();
+  const isActive = Boolean(req.body?.isActive);
+
+  if (!companyId) {
+    res.status(400).json({ error: 'ID da empresa é obrigatório.' });
+    return;
+  }
+
+  const company = db
+    .prepare('SELECT id, user_id, legal_name, trade_name, document, status, is_default FROM companies WHERE id = ?')
+    .get(companyId) as CompanyBasicRow | undefined;
+
+  if (!company) {
+    res.status(404).json({ error: 'Empresa não encontrada.' });
+    return;
+  }
+
+  setCompanyLicenseActive(companyId, isActive);
   const status = buildCompanyLicenseStatus(company);
   res.json(status);
 });

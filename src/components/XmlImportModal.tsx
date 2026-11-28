@@ -95,6 +95,7 @@ export const XmlImportModal: React.FC<XmlImportModalProps> = (props) => {
     excludedIds,
     setExcludedIds,
     creatingContact,
+    creatingBatchContactId,
     mapping,
     setMapping,
     activeContact,
@@ -121,6 +122,7 @@ export const XmlImportModal: React.FC<XmlImportModalProps> = (props) => {
     handleSplitInstallments,
     handleRemoveInstallment,
     handleAutoCreateContact,
+    handleQuickCreateBatchContact,
     handleCustomContactSaved,
     handleConfirmImport,
   } = useXmlImport(props);
@@ -330,7 +332,7 @@ export const XmlImportModal: React.FC<XmlImportModalProps> = (props) => {
   return (
     <>
       <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs p-0 sm:p-4">
-        <div className="w-full sm:max-w-3xl max-h-[94vh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl overflow-hidden">
+        <div className="w-full sm:w-[95vw] max-w-5xl max-h-[92vh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl overflow-hidden">
           {/* Modal Header */}
           <div className="px-6 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
             <div className="flex items-center gap-2 min-w-0">
@@ -442,6 +444,8 @@ export const XmlImportModal: React.FC<XmlImportModalProps> = (props) => {
                   setViewMode('single');
                 }}
                 onRemoveEntry={handleRemoveEntry}
+                onQuickCreateContact={handleQuickCreateBatchContact}
+                creatingContactEntryId={creatingBatchContactId}
               />
             )}
 
@@ -520,8 +524,19 @@ export const XmlImportModal: React.FC<XmlImportModalProps> = (props) => {
           </div>
 
           {/* Modal Footer */}
-          <div className="px-6 py-3.5 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0 bg-slate-50/50 dark:bg-slate-900">
-            <div className="text-xs text-slate-600 dark:text-slate-400 font-mono-tabular">
+          <div className="px-4 sm:px-6 py-3.5 border-t border-slate-200 dark:border-slate-800 flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2 shrink-0 bg-slate-50/50 dark:bg-slate-900">
+            <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 font-mono-tabular">
+              {entries.length > 1 && viewMode === 'single' && (
+                <button
+                  type="button"
+                  onClick={() => setViewMode('batch')}
+                  data-testid="xml-footer-back-to-batch-btn"
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-teal-300 dark:border-teal-700 bg-teal-50/70 dark:bg-teal-950/40 text-teal-800 dark:text-teal-300 text-xs font-semibold hover:bg-teal-100 dark:hover:bg-teal-900/50 transition-colors min-h-[40px] cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Voltar ao Lote</span>
+                </button>
+              )}
               {isMultiBatchView && validBatchSummaries.length > 0 && (
                 <span>
                   Lote selecionado:{' '}
@@ -533,7 +548,7 @@ export const XmlImportModal: React.FC<XmlImportModalProps> = (props) => {
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 ml-auto">
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center gap-2 sm:ml-auto">
               <button
                 type="button"
                 onClick={onClose}

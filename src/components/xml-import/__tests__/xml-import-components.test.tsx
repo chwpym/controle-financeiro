@@ -572,4 +572,83 @@ describe('XmlImport & Financial Integrity Suite (Phase 11.1.2)', () => {
       'Compra Lubrificantes NF 362506 (2/2)',
     ]);
   });
+
+  it('XmlImportModal supports quick [+ Cadastrar] in batch list (binding all notes with same CNPJ) and fixed [Voltar ao Lote] in footer', async () => {
+    const onImport = vi.fn();
+    const onCreateContact = vi.fn().mockResolvedValue(undefined);
+
+    const xmlA = `
+      <NFe>
+        <infNFe>
+          <ide><nNF>9001</nNF><tpNF>1</tpNF><dhEmi>2026-11-25</dhEmi></ide>
+          <emit><CNPJ>55666777000188</CNPJ><xNome>DISTRIBUIDORA LOTE LTDA</xNome></emit>
+          <dest><CNPJ>98765432000188</CNPJ><xNome>GENUINA COMERCIAL LINENSE</xNome></dest>
+          <total><ICMSTot><vNF>500.00</vNF></ICMSTot></total>
+        </infNFe>
+      </NFe>
+    `;
+    const xmlB = `
+      <NFe>
+        <infNFe>
+          <ide><nNF>9002</nNF><tpNF>1</tpNF><dhEmi>2026-11-26</dhEmi></ide>
+          <emit><CNPJ>55666777000188</CNPJ><xNome>DISTRIBUIDORA LOTE LTDA</xNome></emit>
+          <dest><CNPJ>98765432000188</CNPJ><xNome>GENUINA COMERCIAL LINENSE</xNome></dest>
+          <total><ICMSTot><vNF>700.00</vNF></ICMSTot></total>
+        </infNFe>
+      </NFe>
+    `;
+
+    const { container } = render(
+      <XmlImportModal
+        userId="user-1"
+        categories={mockCategories}
+        contacts={mockContacts}
+        companies={[mockCompany]}
+        selectedCompanyId="all"
+        existingTransactions={[]}
+        onClose={vi.fn()}
+        onImport={onImport}
+        onCreateContact={onCreateContact}
+      />
+    );
+
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(fileInput, {
+      target: {
+        files: [
+          new File([xmlA], 'nf-9001.xml', { type: 'text/xml' }),
+          new File([xmlB], 'nf-9002.xml', { type: 'text/xml' }),
+        ],
+      },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('xml-batch-summary-table')).toBeInTheDocument();
+    });
+
+    // 1. Both notes have unbound supplier -> quick [+ Cadastrar] buttons appear
+    const quickButtons = container.querySelectorAll('button[data-testid^="xml-batch-quick-contact-"]');
+    expect(quickButtons.length).toBe(2);
+
+    // Click [+ Cadastrar] on the 1st note -> creates contact and auto-binds BOTH notes
+    fireEvent.click(quickButtons[0]);
+
+    await waitFor(() => {
+      expect(onCreateContact).toHaveBeenCalledTimes(1);
+    });
+    await waitFor(() => {
+      expect(container.querySelectorAll('button[data-testid^="xml-batch-quick-contact-"]')).toHaveLength(0);
+    });
+
+    // 2. Click [Conferir] on 1st note -> fixed [Voltar ao Lote] appears in footer -> returns to batch table
+    const inspectButtons = container.querySelectorAll('button[data-testid^="xml-batch-inspect-"]');
+    expect(inspectButtons.length).toBe(2);
+    fireEvent.click(inspectButtons[0]);
+
+    const footerBackBtn = await screen.findByTestId('xml-footer-back-to-batch-btn');
+    expect(footerBackBtn).toHaveTextContent(/Voltar ao Lote/i);
+
+    fireEvent.click(footerBackBtn);
+    expect(await screen.findByTestId('xml-batch-summary-table')).toBeInTheDocument();
+  });
 });

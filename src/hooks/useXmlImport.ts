@@ -192,6 +192,7 @@ export function useXmlImport({
   const [viewMode, setViewMode] = useState<'single' | 'batch'>('single');
   const [globalError, setGlobalError] = useState<string | null>(null);
   const [creatingContact, setCreatingContact] = useState(false);
+  const [creatingBatchContactId, setCreatingBatchContactId] = useState<string | null>(null);
 
   const tryMatchContact = useCallback(
     (docNum: string, name: string, contactPool: Contact[] = contacts) => {
@@ -891,6 +892,99 @@ export function useXmlImport({
     }
   }, [activeContact, activeEntry, userId, onCreateContact]);
 
+  const handleQuickCreateBatchContact = useCallback(
+    async (entryId: string) => {
+      const targetEntry = entries.find((e) => e.id === entryId);
+      const analysis = targetEntry?.analysis;
+      if (!targetEntry || !analysis || analysis.kind === 'generic') return;
+
+      const isRec = targetEntry.txType === 'receivable';
+      const name =
+        analysis.kind === 'nfe'
+          ? isRec
+            ? analysis.customerName
+            : analysis.supplierName
+          : isRec
+            ? analysis.customerName
+            : analysis.providerName;
+      const tradeName =
+        analysis.kind === 'nfe'
+          ? isRec
+            ? analysis.customerTradeName
+            : analysis.supplierTradeName
+          : '';
+      const document =
+        analysis.kind === 'nfe'
+          ? isRec
+            ? analysis.customerDocument
+            : analysis.supplierDocument
+          : isRec
+            ? analysis.customerDocument
+            : analysis.providerDocument;
+      const address = (
+        analysis.kind === 'nfe'
+          ? isRec
+            ? analysis.customerAddress
+            : analysis.supplierAddress
+          : isRec
+            ? analysis.customerAddress
+            : analysis.providerAddress
+      ) as NfeXmlAddress;
+
+      if (!name && !document) return;
+
+      setGlobalError(null);
+      setCreatingBatchContactId(entryId);
+      try {
+        const newContact = buildContactFromXmlParty(
+          userId,
+          targetEntry.txType === 'payable' ? 'supplier' : 'customer',
+          name || document,
+          tradeName,
+          document,
+          address
+        );
+        await onCreateContact(newContact);
+
+        const createdDocClean = cleanDocumentDigits(newContact.document);
+        const createdNameNorm = normalizeText(newContact.name);
+
+        setEntries((prev) =>
+          prev.map((entry) => {
+            if (entry.id === entryId) {
+              return { ...entry, contactId: newContact.id };
+            }
+            if (!entry.contactId && entry.analysis && entry.analysis.kind !== 'generic') {
+              const targetDoc =
+                entry.txType === 'receivable'
+                  ? entry.analysis.customerDocument
+                  : entry.analysis.kind === 'nfe'
+                    ? entry.analysis.supplierDocument
+                    : entry.analysis.providerDocument;
+              const targetName =
+                entry.txType === 'receivable'
+                  ? entry.analysis.customerName
+                  : entry.analysis.kind === 'nfe'
+                    ? entry.analysis.supplierName
+                    : entry.analysis.providerName;
+
+              if (
+                (createdDocClean && cleanDocumentDigits(targetDoc) === createdDocClean) ||
+                (!createdDocClean && createdNameNorm && normalizeText(targetName) === createdNameNorm)
+              ) {
+                return { ...entry, contactId: newContact.id };
+              }
+            }
+            return entry;
+          })
+        );
+      } finally {
+        setCreatingBatchContactId(null);
+      }
+    },
+    [entries, userId, onCreateContact]
+  );
+
   const handleCustomContactSaved = useCallback(
     async (newContact: Contact) => {
       setGlobalError(null);
@@ -1067,6 +1161,7 @@ export function useXmlImport({
     excludedIds: activeEntry?.excludedIds || new Set<string>(),
     setExcludedIds,
     creatingContact,
+    creatingBatchContactId,
     mapping: activeEntry?.mapping || {
       descriptionField: '',
       amountField: '',
@@ -1099,6 +1194,7 @@ export function useXmlImport({
     handleSplitInstallments,
     handleRemoveInstallment,
     handleAutoCreateContact,
+    handleQuickCreateBatchContact,
     handleCustomContactSaved,
     handleConfirmImport,
   };

@@ -373,6 +373,25 @@ export function renewCompanyLicense(companyId: string, daysToAdd: number): DbSys
 }
 
 /**
+ * EN: Manually blocks (`isActive = false`) or unblocks (`isActive = true`) a company's license.
+ * PT: Bloqueia (`isActive = false`) ou desbloqueia (`isActive = true`) manualmente a licença de uma empresa.
+ */
+export function setCompanyLicenseActive(companyId: string, isActive: boolean): DbSystemLicense {
+  const existing = ensureLicenseForCompany(companyId, 365);
+  if (!existing) {
+    throw new Error('Empresa não encontrada para alterar status da licença.');
+  }
+  const now = new Date().toISOString();
+  db.prepare(`
+    UPDATE system_licenses
+    SET is_active = ?, updated_at = ?
+    WHERE id = ?
+  `).run(isActive ? 1 : 0, now, existing.id);
+
+  return db.prepare('SELECT * FROM system_licenses WHERE id = ?').get(existing.id) as DbSystemLicense;
+}
+
+/**
  * EN: Automatically seeds an active FULL license for every registered company that does not yet
  *     have an entry in `system_licenses`, and ensures the Master demo company uses the fictional
  *     RFB alphanumeric CNPJ (`FC.202.6BR/0001-64`) with a 10-year FULL license for testing.

@@ -29,7 +29,9 @@ import {
   Copy,
   KeyRound,
   Loader2,
+  Lock,
   RefreshCw,
+  Unlock,
   X,
   XCircle,
 } from 'lucide-react';
@@ -69,6 +71,8 @@ export const AdminLicensesTab: React.FC<AdminLicensesTabProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [renewingId, setRenewingId] = useState<string | null>(null);
   const [generatingId, setGeneratingId] = useState<string | null>(null);
+  const [togglingBlockId, setTogglingBlockId] = useState<string | null>(null);
+  const [blockConfirmTarget, setBlockConfirmTarget] = useState<AdminLicenseRow | null>(null);
 
   // EN: State for the quick Validity Selector modal opened when clicking `[ 🔑 Gerar Código ]`.
   // PT: Estados do seletor rápido de validade aberto ao clicar em `[ 🔑 Gerar Código ]`.
@@ -242,10 +246,49 @@ export const AdminLicensesTab: React.FC<AdminLicensesTabProps> = ({
   };
 
   /**
-   * EN: Renders status badge (*Ativa*, *A Vencer*, or *Expirada*).
-   * PT: Renderiza o badge visual de status da assinatura (*Ativa*, *A Vencer* ou *Expirada*).
+   * EN: Manually blocks or unblocks a company's license (`POST /api/admin/licenses/toggle-block`).
+   * PT: Bloqueia ou desbloqueia manualmente a licença de uma empresa (`POST /api/admin/licenses/toggle-block`).
+   */
+  const handleToggleBlock = async (row: AdminLicenseRow, isActive: boolean) => {
+    setTogglingBlockId(row.companyId);
+    setError(null);
+    try {
+      await api.toggleCompanyLicenseBlock(row.companyId, isActive);
+      setBlockConfirmTarget(null);
+      onNotify(
+        isActive
+          ? `Licença de ${row.tradeName || row.legalName} desbloqueada com sucesso!`
+          : `Licença de ${row.tradeName || row.legalName} bloqueada. Gravações suspensas.`
+      );
+      await loadLicenses();
+      onLicenseChanged?.();
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : 'Erro ao alterar bloqueio da licença da empresa.'
+      );
+    } finally {
+      setTogglingBlockId(null);
+    }
+  };
+
+  /**
+   * EN: Renders status badge (*Ativa*, *A Vencer*, *Bloqueada*, or *Expirada*).
+   * PT: Renderiza o badge visual de status da assinatura (*Ativa*, *A Vencer*, *Bloqueada* ou *Expirada*).
    */
   const renderStatusBadge = (row: AdminLicenseRow) => {
+    if (row.isBlocked || row.licenseStatus === 'blocked') {
+      return (
+        <span
+          data-testid={`status-blocked-${row.companyId}`}
+          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800/70"
+        >
+          <Lock className="w-3 h-3" aria-hidden="true" />
+          🔒 Bloqueada
+        </span>
+      );
+    }
     if (row.isExpired || row.daysRemaining < 0 || row.licenseStatus === 'expired') {
       return (
         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-red-50 dark:bg-red-950/50 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-800/70">
@@ -380,6 +423,8 @@ export const AdminLicensesTab: React.FC<AdminLicensesTabProps> = ({
                 licenses.map((lic) => {
                   const isRenewing = renewingId === lic.companyId;
                   const isGenerating = generatingId === lic.companyId;
+                  const isTogglingBlock = togglingBlockId === lic.companyId;
+                  const isBlocked = Boolean(lic.isBlocked || lic.licenseStatus === 'blocked');
                   return (
                     <tr
                       key={lic.companyId}
@@ -403,8 +448,8 @@ export const AdminLicensesTab: React.FC<AdminLicensesTabProps> = ({
                         {formatDateBR(lic.validUntil)}
                       </td>
                       <td className="py-3.5 px-4">{renderStatusBadge(lic)}</td>
-                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-2">
+                      <td className="py-3.5 px-4 text-right">
+                        <div className="flex flex-wrap items-center justify-end gap-2">
                           <button
                             type="button"
                             disabled={isRenewing}
@@ -436,6 +481,40 @@ export const AdminLicensesTab: React.FC<AdminLicensesTabProps> = ({
                             )}
                             <span>🔑 Gerar Código</span>
                           </button>
+
+                          {isBlocked ? (
+                            <button
+                              type="button"
+                              disabled={isTogglingBlock}
+                              onClick={() => handleToggleBlock(lic, true)}
+                              aria-label={`Desbloquear licença de ${lic.tradeName || lic.legalName}`}
+                              data-testid={`unblock-license-${lic.companyId}`}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold min-h-[36px] cursor-pointer disabled:opacity-60 transition-colors"
+                            >
+                              {isTogglingBlock ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                              ) : (
+                                <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
+                              )}
+                              <span>🔓 Desbloquear</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={isTogglingBlock}
+                              onClick={() => setBlockConfirmTarget(lic)}
+                              aria-label={`Bloquear licença de ${lic.tradeName || lic.legalName}`}
+                              data-testid={`block-license-${lic.companyId}`}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-200 dark:border-rose-900/70 bg-white dark:bg-slate-900 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-xs font-semibold min-h-[36px] cursor-pointer disabled:opacity-60 transition-colors"
+                            >
+                              {isTogglingBlock ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                              ) : (
+                                <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                              )}
+                              <span>🔒 Bloquear</span>
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -446,6 +525,54 @@ export const AdminLicensesTab: React.FC<AdminLicensesTabProps> = ({
           </table>
         </div>
       </div>
+
+      {/* Confirmation Modal for Blocking License */}
+      {blockConfirmTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4"
+          data-testid="block-license-confirm-modal"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-2xl space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                <Lock className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-sm font-display font-bold text-slate-900 dark:text-white">
+                  Bloquear licença da empresa?
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  A empresa <strong>{blockConfirmTarget.tradeName || blockConfirmTarget.legalName}</strong> ficará
+                  impedida de criar, editar ou excluir lançamentos. Consultas e relatórios continuarão liberados.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setBlockConfirmTarget(null)}
+                className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 min-h-[40px] cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(togglingBlockId)}
+                onClick={() => handleToggleBlock(blockConfirmTarget, false)}
+                data-testid="confirm-block-license-btn"
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold min-h-[40px] cursor-pointer disabled:opacity-60 transition-colors"
+              >
+                {togglingBlockId ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                <span>Confirmar Bloqueio</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Quick Validity Selector Modal / Popover Rápido de Escolha de Validade para Geração de Código */}
       {generatorTarget && (

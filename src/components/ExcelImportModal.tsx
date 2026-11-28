@@ -134,7 +134,7 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = (props) => {
           )}
         </div>
 
-        <div className="px-6 py-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2 shrink-0">
+        <div className="px-4 sm:px-6 py-4 border-t border-slate-200 dark:border-slate-800 flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-2 shrink-0">
           <button
             type="button"
             onClick={onClose}
