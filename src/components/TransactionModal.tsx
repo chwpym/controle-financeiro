@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Calendar, Layers, Repeat } from 'lucide-react';
+import { AlertTriangle, Calendar, Layers, Repeat } from 'lucide-react';
 import type { Category, Company, Contact, RecurrenceInterval, Transaction, TransactionType } from '../types';
 import {
   buildInstallmentTransactions, buildRecurringTransactions, formatDateBR,
@@ -8,9 +8,41 @@ import {
 import { DocumentTagsInput, InstallmentSection, parseDocumentTags, RecurrenceSection } from './transaction-modal';
 import { Modal } from './ui/Modal';
 
+/**
+ * Localiza lançamentos pendentes da mesma série (parcelamento ou recorrência).
+ */
+export function findPendingSeriesSiblings(
+  tx: Transaction,
+  allTransactions: Transaction[]
+): Transaction[] {
+  if (tx.installmentGroupId) {
+    return allTransactions.filter(
+      (t) =>
+        t.id !== tx.id &&
+        t.status === 'pending' &&
+        t.installmentGroupId === tx.installmentGroupId
+    );
+  }
+  if (tx.isRecurring) {
+    const normalizedDesc = tx.description.trim().toLowerCase();
+    const targetCompany = tx.companyId || null;
+    return allTransactions.filter(
+      (t) =>
+        t.id !== tx.id &&
+        t.status === 'pending' &&
+        t.isRecurring === true &&
+        t.type === tx.type &&
+        t.description.trim().toLowerCase() === normalizedDesc &&
+        (t.companyId || null) === targetCompany
+    );
+  }
+  return [];
+}
+
 interface TransactionModalProps {
   userId: string;
   editingTransaction: Transaction | null;
+  transactions?: Transaction[];
   categories: Category[];
   contacts: Contact[];
   companies?: Company[];
@@ -29,6 +61,7 @@ const DATE_INPUT_CLS = `${INPUT_CLS} pl-10 font-mono-tabular dark:[color-scheme:
 export const TransactionModal: React.FC<TransactionModalProps> = ({
   userId,
   editingTransaction,
+  transactions = [],
   categories,
   contacts,
   companies = [],
@@ -74,11 +107,28 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [recurrenceInterval, setRecurrenceInterval] = useState<RecurrenceInterval>(editingTransaction?.recurrenceInterval || 'monthly');
   const [recurrenceOccurrences, setRecurrenceOccurrences] = useState<number>(6);
   const [markFirstSettled, setMarkFirstSettled] = useState(false);
-  // Propagate Category & Contact across pending sibling installments by default (Phase 11.1.2)
-  const isPartOfInstallmentGroup = Boolean(
-    editingTransaction?.installmentGroupId && editingTransaction.installmentTotal > 1
+  // Propagate Category & Contact across pending sibling installments/recurrences (Phase 11.1.2 & 13.2)
+  const pendingSiblings = useMemo(
+    () => (editingTransaction ? findPendingSeriesSiblings(editingTransaction, transactions) : []),
+    [editingTransaction, transactions]
   );
+  const siblingCount = pendingSiblings.length;
+  const metadataChanged = Boolean(
+    isEditing &&
+      editingTransaction &&
+      ((categoryId || null) !== (editingTransaction.categoryId || null) ||
+        (contactId || null) !== (editingTransaction.contactId || null))
+  );
+  const canPropagateSeries = isEditing && metadataChanged && siblingCount > 0;
+  const isLegacyInstallmentFallback = Boolean(
+    isEditing &&
+      transactions.length === 0 &&
+      editingTransaction?.installmentGroupId &&
+      editingTransaction.installmentTotal > 1
+  );
+  const showPropagateCheckbox = canPropagateSeries || isLegacyInstallmentFallback;
   const [propagateGroupMetadata, setPropagateGroupMetadata] = useState<boolean>(true);
+  const [pendingPropagationTx, setPendingPropagationTx] = useState<Transaction | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const dueDateInputRef = useRef<HTMLInputElement>(null);
@@ -127,21 +177,27 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     const unifiedDoc = Array.from(new Set([...documentTags, ...parseDocumentTags(pendingDoc)])).join(', ');
 
     if (isEditing && editingTransaction) {
-      onUpdateSingle(
-        {
-          ...editingTransaction,
-          companyId: companyId || null,
-          type, description: description.trim(), amountCents: parsedCents, dueDate, status,
-          paidAt: status === 'settled' ? editingTransaction.paidAt || todayISO() : null,
-          paymentMethod: status === 'settled' ? paymentMethod || 'PIX' : '',
-          categoryId: categoryId || null, contactId: contactId || null,
-          documentNumber: unifiedDoc, issueDate: issueDate || null,
-          isRecurring: entryMode === 'recurring',
-          recurrenceInterval: entryMode === 'recurring' ? recurrenceInterval : null,
-          notes: notes.trim(), updatedAt: new Date().toISOString(),
-        },
-        { propagateGroupMetadata: isPartOfInstallmentGroup && propagateGroupMetadata }
-      );
+      const updatedTx: Transaction = {
+        ...editingTransaction,
+        companyId: companyId || null,
+        type, description: description.trim(), amountCents: parsedCents, dueDate, status,
+        paidAt: status === 'settled' ? editingTransaction.paidAt || todayISO() : null,
+        paymentMethod: status === 'settled' ? paymentMethod || 'PIX' : '',
+        categoryId: categoryId || null, contactId: contactId || null,
+        documentNumber: unifiedDoc, issueDate: issueDate || null,
+        isRecurring: entryMode === 'recurring',
+        recurrenceInterval: entryMode === 'recurring' ? recurrenceInterval : null,
+        notes: notes.trim(), updatedAt: new Date().toISOString(),
+      };
+
+      if (canPropagateSeries && propagateGroupMetadata) {
+        setPendingPropagationTx(updatedTx);
+        return;
+      }
+
+      onUpdateSingle(updatedTx, {
+        propagateGroupMetadata: isLegacyInstallmentFallback && propagateGroupMetadata,
+      });
       return onClose();
     }
 
@@ -163,17 +219,55 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     : entryMode === 'recurring' ? `Salvar recorrente (${recurrenceOccurrences}x)`
       : installments > 1 ? `Gerar ${installments} parcelas` : 'Salvar lançamento';
 
+  const handleConfirmPropagation = () => {
+    if (!pendingPropagationTx) return;
+    onUpdateSingle(pendingPropagationTx, { propagateGroupMetadata: true });
+    setPendingPropagationTx(null);
+    onClose();
+  };
+
   return (
     <Modal
       isOpen onClose={onClose} size="xl"
-      title={isEditing ? 'Editar Lançamento' : 'Novo Lançamento (BRL)'}
+      title={pendingPropagationTx ? 'Confirmar Replicação na Série' : isEditing ? 'Editar Lançamento' : 'Novo Lançamento (BRL)'}
       footer={
-        <>
-          <button type="button" onClick={onClose} className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 min-h-[44px] cursor-pointer">Cancelar</button>
-          <button type="submit" form="transaction-modal-form" className="px-5 py-2 rounded-xl bg-teal-700 text-white text-sm font-semibold hover:bg-teal-800 transition-colors min-h-[44px] cursor-pointer">{submitLabel}</button>
-        </>
+        pendingPropagationTx ? (
+          <>
+            <button
+              type="button"
+              onClick={() => setPendingPropagationTx(null)}
+              className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 min-h-[44px] cursor-pointer"
+            >
+              Voltar
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmPropagation}
+              className="px-5 py-2 rounded-xl bg-teal-700 text-white text-sm font-semibold hover:bg-teal-800 transition-colors min-h-[44px] cursor-pointer"
+            >
+              Sim, Atualizar Todos
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="button" onClick={onClose} className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 min-h-[44px] cursor-pointer">Cancelar</button>
+            <button type="submit" form="transaction-modal-form" className="px-5 py-2 rounded-xl bg-teal-700 text-white text-sm font-semibold hover:bg-teal-800 transition-colors min-h-[44px] cursor-pointer">{submitLabel}</button>
+          </>
+        )
       }
     >
+      {pendingPropagationTx ? (
+        <div
+          data-testid="tx-propagate-confirm-card"
+          className="rounded-xl border border-amber-300 dark:border-amber-700/80 bg-amber-50 dark:bg-amber-950/40 p-4 flex items-start gap-3"
+        >
+          <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+          <p className="text-sm text-amber-900 dark:text-amber-100 leading-relaxed">
+            Você está prestes a replicar esta alteração para{' '}
+            <strong>{siblingCount + 1} lançamentos pendentes</strong> (este + {siblingCount} da mesma série). É isso mesmo que deseja fazer?
+          </p>
+        </div>
+      ) : (
       <form id="transaction-modal-form" onSubmit={handleSubmit} className="space-y-4">
         {error && <div className="rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 px-3.5 py-2.5 text-xs font-medium text-red-700 dark:text-red-300">{error}</div>}
 
@@ -278,7 +372,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               {contacts.map((c) => <option key={c.id} value={c.id}>[{c.personType}] {c.name}</option>)}
             </select>
           </div>
-          {isEditing && isPartOfInstallmentGroup && editingTransaction && (
+          {showPropagateCheckbox && (
             <label
               data-testid="tx-propagate-group-checkbox-label"
               className="sm:col-span-2 flex items-start gap-2.5 rounded-xl border border-teal-200 dark:border-teal-800/80 bg-teal-50/60 dark:bg-teal-950/30 p-3 text-xs cursor-pointer"
@@ -291,8 +385,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 className="mt-0.5 rounded border-slate-300 text-teal-700 w-4 h-4 shrink-0 cursor-pointer"
               />
               <span className="font-medium text-teal-900 dark:text-teal-200 leading-relaxed">
-                Replicar nova Categoria e Contato para todas as demais parcelas deste parcelamento (
-                {editingTransaction.installmentNumber}/{editingTransaction.installmentTotal})
+                {canPropagateSeries
+                  ? `Replicar nova Categoria/Contato para os demais ${siblingCount} lançamento(s) pendente(s) desta série`
+                  : `Replicar nova Categoria e Contato para todas as demais parcelas deste parcelamento (${editingTransaction?.installmentNumber}/${editingTransaction?.installmentTotal})`}
               </span>
             </label>
           )}
@@ -310,6 +405,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           </div>
         </div>
       </form>
+      )}
     </Modal>
   );
 };

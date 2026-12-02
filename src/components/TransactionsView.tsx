@@ -4,7 +4,7 @@ import type { Category, Company, Contact, Transaction } from '../types';
 import { formatBRL, isOverdue, todayISO } from '../utils/format';
 import { BatchSettleModal } from './BatchSettleModal';
 import { createDateFilterState, matchesDateFilter, type DateFilterValue } from './DateRangeFilter';
-import { BatchActionBar, TransactionFilters, TransactionTable, type TransactionSortKey } from './transactions';
+import { BatchActionBar, BatchEditModal, TransactionFilters, TransactionTable, type BatchEditPatch, type TransactionSortKey } from './transactions';
 import { Button } from './ui/Button';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { Modal } from './ui/Modal';
@@ -28,6 +28,7 @@ interface TransactionsViewProps {
   onToggleSettle: (tx: Transaction) => void;
   onDuplicate: (tx: Transaction) => void;
   onBatchSettle: (txs: Transaction[], paymentMethod: string, paidAt: string) => void;
+  onBatchEdit: (ids: string[], patch: BatchEditPatch) => void;
   onBatchDelete: (ids: string[]) => void;
   onDeleteSingle: (tx: Transaction) => void;
   onDeleteGroup: (groupId: string) => void;
@@ -52,6 +53,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   onToggleSettle,
   onDuplicate,
   onBatchSettle,
+  onBatchEdit,
   onBatchDelete,
   onDeleteSingle,
   onDeleteGroup,
@@ -76,6 +78,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   const [confirmDeleteTx, setConfirmDeleteTx] = useState<Transaction | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [batchSettleOpen, setBatchSettleOpen] = useState(false);
+  const [batchEditOpen, setBatchEditOpen] = useState(false);
   const [confirmBatchDeleteOpen, setConfirmBatchDeleteOpen] = useState(false);
 
   const today = todayISO();
@@ -216,6 +219,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
         pendingCount={selection.pending.length}
         selectedTotalCents={selection.totalCents}
         onOpenBatchSettle={() => setBatchSettleOpen(true)}
+        onOpenBatchEdit={() => setBatchEditOpen(true)}
         onOpenBatchDelete={() => setConfirmBatchDeleteOpen(true)}
         onClearSelection={() => setSelectedIds(new Set())}
       />
@@ -263,6 +267,22 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
           onConfirm={(method, paidAt) => {
             onBatchSettle(selection.pending, method, paidAt);
             setSelectedIds(new Set());
+          }}
+        />
+      )}
+
+      {batchEditOpen && selection.selected.length > 0 && (
+        <BatchEditModal
+          isOpen={batchEditOpen}
+          transactions={selection.selected}
+          categories={categories}
+          contacts={contacts}
+          companies={companies}
+          onClose={() => setBatchEditOpen(false)}
+          onConfirm={(patch) => {
+            onBatchEdit(selection.selected.map((t) => t.id), patch);
+            setSelectedIds(new Set());
+            setBatchEditOpen(false);
           }}
         />
       )}

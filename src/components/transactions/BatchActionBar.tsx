@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCircle2, Trash2 } from 'lucide-react';
+import { CheckCircle2, Edit2, Trash2 } from 'lucide-react';
 import { formatBRL } from '../../utils/format';
 
 export interface BatchActionBarProps {
@@ -7,6 +7,7 @@ export interface BatchActionBarProps {
   pendingCount: number;
   selectedTotalCents: number;
   onOpenBatchSettle: () => void;
+  onOpenBatchEdit: () => void;
   onOpenBatchDelete: () => void;
   onClearSelection: () => void;
 }
@@ -19,6 +20,7 @@ export const BatchActionBar: React.FC<BatchActionBarProps> = ({
   pendingCount,
   selectedTotalCents,
   onOpenBatchSettle,
+  onOpenBatchEdit,
   onOpenBatchDelete,
   onClearSelection,
 }) => {
@@ -45,6 +47,15 @@ export const BatchActionBar: React.FC<BatchActionBarProps> = ({
             Dar baixa em lote ({pendingCount})
           </button>
         )}
+
+        <button
+          type="button"
+          onClick={onOpenBatchEdit}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 dark:bg-slate-200 text-white dark:text-slate-900 text-xs font-semibold hover:bg-slate-900 dark:hover:bg-white min-h-[38px] cursor-pointer"
+        >
+          <Edit2 className="w-3.5 h-3.5" />
+          Editar em Lote
+        </button>
 
         <button
           type="button"

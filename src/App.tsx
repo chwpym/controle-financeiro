@@ -37,7 +37,8 @@ import { SettingsView } from './components/SettingsView';
 import { SettleModal, type PartialSettlementOptions } from './components/SettleModal';
 import { SystemReleaseModal } from './components/SystemReleaseModal';
 import { TransactionDetailModal } from './components/TransactionDetailModal';
-import { TransactionModal } from './components/TransactionModal';
+import { findPendingSeriesSiblings, TransactionModal } from './components/TransactionModal';
+import { type BatchEditPatch } from './components/transactions';
 import { TransactionsView } from './components/TransactionsView';
 import { UpdateCenterModal } from './components/UpdateCenterModal';
 import { XmlImportModal } from './components/XmlImportModal';
@@ -529,42 +530,46 @@ export default function App() {
   ) => {
     if (!user || !ensureLicenseAllowsWrite()) return;
 
-    // Phase 11.1.2: Propagate Category & Contact across pending sibling installments when requested
-    // Etapa 11.1.2: Replica Categoria e Contato para todas as demais parcelas pendentes do mesmo parcelamento
-    if (options?.propagateGroupMetadata && item.installmentGroupId) {
-      const now = new Date().toISOString();
-      const siblingsToUpdate: Transaction[] = [];
-      const next = transactions
-        .map((t) => {
-          if (t.id === item.id) return item;
-          if (t.installmentGroupId === item.installmentGroupId && t.status === 'pending') {
-            const updatedSibling: Transaction = {
-              ...t,
-              categoryId: item.categoryId,
-              contactId: item.contactId,
-              companyId: item.companyId ?? t.companyId,
-              updatedAt: now,
-            };
-            siblingsToUpdate.push(updatedSibling);
-            return updatedSibling;
-          }
-          return t;
-        })
-        .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-
-      setTransactions(next);
-      await persistCache(user.id, categories, contacts, next, companies);
-
-      const batchPayload = [item, ...siblingsToUpdate];
-      showToast(
-        siblingsToUpdate.length > 0
-          ? `Lançamento e mais ${siblingsToUpdate.length} parcela(s) pendente(s) atualizados.`
-          : 'Lançamento atualizado.'
+    // Phase 11.1.2 & 13.2: Propagate Category & Contact across pending sibling installments or recurring series
+    if (options?.propagateGroupMetadata) {
+      const originalTx = transactions.find((t) => t.id === item.id) || item;
+      const siblingIds = new Set(
+        findPendingSeriesSiblings(originalTx, transactions).map((s) => s.id)
       );
-      await queueOrSync('tx_batch_upsert', batchPayload, () =>
-        api.upsertTransactionsBatch(batchPayload)
-      );
-      return;
+
+      if (siblingIds.size > 0) {
+        const now = new Date().toISOString();
+        const siblingsToUpdate: Transaction[] = [];
+        const next = transactions
+          .map((t) => {
+            if (t.id === item.id) return item;
+            if (siblingIds.has(t.id)) {
+              const updatedSibling: Transaction = {
+                ...t,
+                categoryId: item.categoryId,
+                contactId: item.contactId,
+                companyId: item.companyId ?? t.companyId,
+                updatedAt: now,
+              };
+              siblingsToUpdate.push(updatedSibling);
+              return updatedSibling;
+            }
+            return t;
+          })
+          .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+
+        setTransactions(next);
+        await persistCache(user.id, categories, contacts, next, companies);
+
+        const batchPayload = [item, ...siblingsToUpdate];
+        showToast(
+          `Lançamento e mais ${siblingsToUpdate.length} lançamento(s) pendente(s) da série atualizados.`
+        );
+        await queueOrSync('tx_batch_upsert', batchPayload, () =>
+          api.upsertTransactionsBatch(batchPayload)
+        );
+        return;
+      }
     }
 
     const next = transactions
@@ -735,6 +740,37 @@ export default function App() {
     setTransactions(next);
     await persistCache(user.id, categories, contacts, next);
     showToast(`${updatedItems.length} conta(s) baixada(s) em lote.`);
+    await queueOrSync('tx_batch_upsert', updatedItems, () =>
+      api.upsertTransactionsBatch(updatedItems)
+    );
+  };
+
+  const handleBatchEdit = async (ids: string[], patch: BatchEditPatch) => {
+    if (!user || ids.length === 0 || !ensureLicenseAllowsWrite()) return;
+    if (!patch.categoryId && !patch.contactId && !patch.companyId) return;
+
+    const idSet = new Set(ids);
+    const now = new Date().toISOString();
+    const updatedItems: Transaction[] = [];
+    const next = transactions
+      .map((t) => {
+        if (!idSet.has(t.id)) return t;
+        const updated: Transaction = {
+          ...t,
+          ...(patch.categoryId !== undefined ? { categoryId: patch.categoryId } : {}),
+          ...(patch.contactId !== undefined ? { contactId: patch.contactId } : {}),
+          ...(patch.companyId !== undefined ? { companyId: patch.companyId } : {}),
+          updatedAt: now,
+        };
+        updatedItems.push(updated);
+        return updated;
+      })
+      .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+
+    if (updatedItems.length === 0) return;
+    setTransactions(next);
+    await persistCache(user.id, categories, contacts, next, companies);
+    showToast(`${updatedItems.length} lançamento(s) atualizado(s) em lote.`);
     await queueOrSync('tx_batch_upsert', updatedItems, () =>
       api.upsertTransactionsBatch(updatedItems)
     );
@@ -1379,6 +1415,7 @@ export default function App() {
                   onToggleSettle={handleToggleSettle}
                   onDuplicate={handleDuplicateTransaction}
                   onBatchSettle={handleBatchSettle}
+                  onBatchEdit={handleBatchEdit}
                   onBatchDelete={handleBatchDelete}
                   onDeleteSingle={handleDeleteSingleTransaction}
                   onDeleteGroup={handleDeleteTransactionGroup}
@@ -1605,6 +1642,7 @@ export default function App() {
         <TransactionModal
           userId={user.id}
           editingTransaction={editingTx}
+          transactions={transactions}
           categories={categories}
           contacts={contacts}
           companies={companies}
