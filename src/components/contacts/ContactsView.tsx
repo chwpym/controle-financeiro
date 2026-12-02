@@ -1,10 +1,12 @@
 import React, { useMemo, useState } from 'react';
+import { useTableSortAndPagination } from '../../hooks/useTableSortAndPagination';
 import type { Contact, Transaction } from '../../types';
 import { currentMonthKey } from '../../utils/format';
 import { ContactHistoryModal } from '../ContactHistoryModal';
+import { TablePagination } from '../ui/TablePagination';
 import { ContactDrawer } from './ContactDrawer';
 import { ContactFilters, type QuickFilter } from './ContactFilters';
-import { ContactTable } from './ContactTable';
+import { ContactTable, type ContactSortKey } from './ContactTable';
 import { useContactForm } from './useContactForm';
 
 interface ContactsViewProps {
@@ -85,6 +87,29 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
     });
   }, [contacts, search, filterType, contactTxMap]);
 
+  const comparators = useMemo<Record<ContactSortKey, (a: Contact, b: Contact) => number>>(
+    () => ({
+      name: (a, b) => a.name.localeCompare(b.name, 'pt-BR'),
+      personType: (a, b) => a.personType.localeCompare(b.personType, 'pt-BR'),
+      document: (a, b) => (a.document || '').localeCompare(b.document || '', 'pt-BR'),
+      city: (a, b) => {
+        const cityA = `${a.city || ''} ${a.state || ''}`.trim();
+        const cityB = `${b.city || ''} ${b.state || ''}`.trim();
+        return cityA.localeCompare(cityB, 'pt-BR');
+      },
+    }),
+    []
+  );
+
+  const table = useTableSortAndPagination<Contact, ContactSortKey>({
+    items: filteredContacts,
+    comparators,
+    initialSortKey: 'name',
+    initialSortDirection: 'asc',
+    initialPageSize: 30,
+    storageKey: 'cf_page_size_contacts',
+  });
+
   return (
     <div className="space-y-6">
       <ContactFilters
@@ -100,14 +125,30 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
       />
 
       <ContactTable
-        contacts={filteredContacts}
+        contacts={table.paginatedItems}
         contactTxMap={contactTxMap}
         search={search}
+        sortKey={table.sortKey}
+        sortDirection={table.sortDirection}
+        onSort={table.toggleSort}
         onOpenNew={handleOpenNew}
         onInspect={setInspectContact}
         onEdit={handleEdit}
         onDelete={onDeleteContact}
       />
+
+      {table.totalItems > 0 && (
+        <TablePagination
+          currentPage={table.currentPage}
+          totalPages={table.totalPages}
+          totalItems={table.totalItems}
+          startIndex={table.startIndex}
+          endIndex={table.endIndex}
+          pageSize={table.pageSize}
+          onPageChange={table.goToPage}
+          onPageSizeChange={table.setPageSize}
+        />
+      )}
 
       {/* Slide-over Drawer for Create / Edit (Modelo Gaveta ERP) */}
       <ContactDrawer

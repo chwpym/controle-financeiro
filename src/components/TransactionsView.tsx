@@ -1,12 +1,14 @@
 import React, { useMemo, useState } from 'react';
+import { useTableSortAndPagination } from '../hooks/useTableSortAndPagination';
 import type { Category, Company, Contact, Transaction } from '../types';
 import { formatBRL, isOverdue, todayISO } from '../utils/format';
 import { BatchSettleModal } from './BatchSettleModal';
 import { createDateFilterState, matchesDateFilter, type DateFilterValue } from './DateRangeFilter';
-import { BatchActionBar, TransactionFilters, TransactionTable } from './transactions';
+import { BatchActionBar, TransactionFilters, TransactionTable, type TransactionSortKey } from './transactions';
 import { Button } from './ui/Button';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { Modal } from './ui/Modal';
+import { TablePagination } from './ui/TablePagination';
 
 interface TransactionsViewProps {
   selectedMonth: string;
@@ -118,6 +120,39 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
     categoryFilter, contactFilter, selectedCompanyId, search, searchAllHistory, today, contactMap, catMap,
   ]);
 
+  const comparators = useMemo<Record<TransactionSortKey, (a: Transaction, b: Transaction) => number>>(
+    () => ({
+      issueDate: (a, b) => (a.issueDate || '').localeCompare(b.issueDate || ''),
+      dueDate: (a, b) => (a.dueDate || '').localeCompare(b.dueDate || ''),
+      description: (a, b) => a.description.localeCompare(b.description, 'pt-BR'),
+      category: (a, b) => {
+        const catA = (a.categoryId && catMap.get(a.categoryId)?.name) || 'Sem categoria';
+        const catB = (b.categoryId && catMap.get(b.categoryId)?.name) || 'Sem categoria';
+        return catA.localeCompare(catB, 'pt-BR');
+      },
+      status: (a, b) => {
+        const rank = (tx: Transaction) =>
+          tx.status === 'settled' ? 2 : isOverdue(tx, today) ? 0 : 1;
+        return rank(a) - rank(b);
+      },
+      amountCents: (a, b) => {
+        const valA = a.type === 'receivable' ? a.amountCents : -a.amountCents;
+        const valB = b.type === 'receivable' ? b.amountCents : -b.amountCents;
+        return valA - valB;
+      },
+    }),
+    [catMap, today]
+  );
+
+  const table = useTableSortAndPagination<Transaction, TransactionSortKey>({
+    items: filtered,
+    comparators,
+    initialSortKey: 'dueDate',
+    initialSortDirection: 'asc',
+    initialPageSize: 30,
+    storageKey: 'cf_page_size_transactions',
+  });
+
   const selection = useMemo(() => {
     const selected = filtered.filter((t) => selectedIds.has(t.id));
     const pending = selected.filter((t) => t.status === 'pending');
@@ -126,7 +161,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   }, [filtered, selectedIds]);
 
   const allVisibleSelected =
-    filtered.length > 0 && filtered.every((t) => selectedIds.has(t.id));
+    table.paginatedItems.length > 0 && table.paginatedItems.every((t) => selectedIds.has(t.id));
 
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => {
@@ -138,7 +173,15 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   };
 
   const toggleSelectAll = () => {
-    setSelectedIds(allVisibleSelected ? new Set() : new Set(filtered.map((t) => t.id)));
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allVisibleSelected) {
+        table.paginatedItems.forEach((t) => next.delete(t.id));
+      } else {
+        table.paginatedItems.forEach((t) => next.add(t.id));
+      }
+      return next;
+    });
   };
 
   return (
@@ -178,7 +221,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
       />
 
       <TransactionTable
-        transactions={filtered}
+        transactions={table.paginatedItems}
         catMap={catMap}
         contactMap={contactMap}
         companies={companies}
@@ -186,6 +229,9 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
         selectedIds={selectedIds}
         allVisibleSelected={allVisibleSelected}
         today={today}
+        sortKey={table.sortKey}
+        sortDirection={table.sortDirection}
+        onSort={table.toggleSort}
         onToggleSelect={toggleSelect}
         onToggleSelectAll={toggleSelectAll}
         onOpenNew={onOpenNew}
@@ -196,6 +242,19 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
         onRequestDelete={setConfirmDeleteTx}
         onManageInstallments={onManageInstallments}
       />
+
+      {table.totalItems > 0 && (
+        <TablePagination
+          currentPage={table.currentPage}
+          totalPages={table.totalPages}
+          totalItems={table.totalItems}
+          startIndex={table.startIndex}
+          endIndex={table.endIndex}
+          pageSize={table.pageSize}
+          onPageChange={table.goToPage}
+          onPageSizeChange={table.setPageSize}
+        />
+      )}
 
       {batchSettleOpen && selection.pending.length > 0 && (
         <BatchSettleModal

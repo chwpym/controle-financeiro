@@ -1,8 +1,18 @@
 import React, { useMemo } from 'react';
 import { CheckCircle2, Copy, Edit2, Eye, Layers, Plus, Repeat, RotateCcw, Trash2 } from 'lucide-react';
+import type { SortDirection } from '../../hooks/useTableSortAndPagination';
 import type { Category, Company, Contact, Transaction } from '../../types';
 import { formatBRL, formatDateBR, isOverdue, RECURRENCE_LABELS } from '../../utils/format';
 import { RowActionsMenu, type RowActionItem } from '../ui/RowActionsMenu';
+import { SortableTh } from '../ui/SortableTh';
+
+export type TransactionSortKey =
+  | 'issueDate'
+  | 'dueDate'
+  | 'description'
+  | 'category'
+  | 'status'
+  | 'amountCents';
 
 export interface TransactionTableProps {
   transactions: Transaction[];
@@ -14,6 +24,9 @@ export interface TransactionTableProps {
   allVisibleSelected: boolean;
   today: string;
   canDelete?: boolean;
+  sortKey?: TransactionSortKey | null;
+  sortDirection?: SortDirection;
+  onSort?: (key: TransactionSortKey) => void;
   onToggleSelect: (id: string) => void;
   onToggleSelectAll: () => void;
   onOpenNew: () => void;
@@ -51,6 +64,9 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
   allVisibleSelected,
   today,
   canDelete = true,
+  sortKey = null,
+  sortDirection = 'asc',
+  onSort,
   onToggleSelect,
   onToggleSelectAll,
   onOpenNew,
@@ -247,13 +263,27 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
                   className="rounded border-slate-300 text-teal-700 w-4 h-4 cursor-pointer"
                 />
               </th>
-              <th className="py-2.5 px-3">Emissão</th>
-              <th className="py-2.5 px-3">Vencimento</th>
-              <th className="py-2.5 px-3">Descrição / Documento</th>
-              <th className="py-2.5 px-3">Categoria</th>
-              <th className="py-2.5 px-3">Parcela</th>
-              <th className="py-2.5 px-3">Situação</th>
-              <th className="py-2.5 px-3 text-right">Valor (BRL)</th>
+              {onSort ? (
+                <>
+                  <SortableTh label="Emissão" sortKey="issueDate" activeSortKey={sortKey} sortDirection={sortDirection} onSort={onSort} className="py-2.5 px-3" />
+                  <SortableTh label="Vencimento" sortKey="dueDate" activeSortKey={sortKey} sortDirection={sortDirection} onSort={onSort} className="py-2.5 px-3" />
+                  <SortableTh label="Descrição / Documento" sortKey="description" activeSortKey={sortKey} sortDirection={sortDirection} onSort={onSort} className="py-2.5 px-3" />
+                  <SortableTh label="Categoria" sortKey="category" activeSortKey={sortKey} sortDirection={sortDirection} onSort={onSort} className="py-2.5 px-3" />
+                  <th className="py-2.5 px-3">Parcela</th>
+                  <SortableTh label="Situação" sortKey="status" activeSortKey={sortKey} sortDirection={sortDirection} onSort={onSort} className="py-2.5 px-3" />
+                  <SortableTh label="Valor (BRL)" sortKey="amountCents" activeSortKey={sortKey} sortDirection={sortDirection} onSort={onSort} align="right" className="py-2.5 px-3 text-right" />
+                </>
+              ) : (
+                <>
+                  <th className="py-2.5 px-3">Emissão</th>
+                  <th className="py-2.5 px-3">Vencimento</th>
+                  <th className="py-2.5 px-3">Descrição / Documento</th>
+                  <th className="py-2.5 px-3">Categoria</th>
+                  <th className="py-2.5 px-3">Parcela</th>
+                  <th className="py-2.5 px-3">Situação</th>
+                  <th className="py-2.5 px-3 text-right">Valor (BRL)</th>
+                </>
+              )}
               <th className="py-2.5 px-3 text-right">Ações</th>
             </tr>
           </thead>

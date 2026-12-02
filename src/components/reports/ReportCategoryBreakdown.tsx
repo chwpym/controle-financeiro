@@ -1,14 +1,28 @@
 import React from 'react';
 import { Eye } from 'lucide-react';
+import type { SortDirection } from '../../hooks/useTableSortAndPagination';
 import type { Category, Contact, Transaction } from '../../types';
 import { formatBRL, formatDateBR, isOverdue } from '../../utils/format';
+import { SortableTh } from '../ui/SortableTh';
+
+export type ReportSortKey =
+  | 'dueDate'
+  | 'description'
+  | 'category'
+  | 'contact'
+  | 'status'
+  | 'amountCents';
 
 interface ReportCategoryBreakdownProps {
   periodLabel: string;
   scopedTransactions: Transaction[];
+  totalCount?: number;
   catMap: Map<string, Category>;
   contactMap: Map<string, Contact>;
   today: string;
+  sortKey?: ReportSortKey | null;
+  sortDirection?: SortDirection;
+  onSort?: (key: ReportSortKey) => void;
   onOpenConsult: (tx: Transaction) => void;
 }
 
@@ -16,9 +30,13 @@ interface ReportCategoryBreakdownProps {
 export const ReportCategoryBreakdown: React.FC<ReportCategoryBreakdownProps> = ({
   periodLabel,
   scopedTransactions,
+  totalCount,
   catMap,
   contactMap,
   today,
+  sortKey = null,
+  sortDirection = 'asc',
+  onSort,
   onOpenConsult,
 }) => (
   <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden">
@@ -27,7 +45,7 @@ export const ReportCategoryBreakdown: React.FC<ReportCategoryBreakdownProps> = (
         Detalhamento — {periodLabel}
       </h3>
       <span className="text-xs font-mono-tabular text-slate-500">
-        {scopedTransactions.length} registro(s)
+        {totalCount ?? scopedTransactions.length} registro(s)
       </span>
     </div>
 
@@ -40,13 +58,27 @@ export const ReportCategoryBreakdown: React.FC<ReportCategoryBreakdownProps> = (
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-800/40">
-              <th className="py-3 px-4">Vencimento</th>
-              <th className="py-3 px-4">Descrição</th>
-              <th className="py-3 px-4">Parcela</th>
-              <th className="py-3 px-4">Categoria</th>
-              <th className="py-3 px-4">Contato</th>
-              <th className="py-3 px-4">Status</th>
-              <th className="py-3 px-4 text-right">Valor (BRL)</th>
+              {onSort ? (
+                <>
+                  <SortableTh label="Vencimento" sortKey="dueDate" activeSortKey={sortKey} sortDirection={sortDirection} onSort={onSort} className="py-3 px-4" />
+                  <SortableTh label="Descrição" sortKey="description" activeSortKey={sortKey} sortDirection={sortDirection} onSort={onSort} className="py-3 px-4" />
+                  <th className="py-3 px-4">Parcela</th>
+                  <SortableTh label="Categoria" sortKey="category" activeSortKey={sortKey} sortDirection={sortDirection} onSort={onSort} className="py-3 px-4" />
+                  <SortableTh label="Contato" sortKey="contact" activeSortKey={sortKey} sortDirection={sortDirection} onSort={onSort} className="py-3 px-4" />
+                  <SortableTh label="Status" sortKey="status" activeSortKey={sortKey} sortDirection={sortDirection} onSort={onSort} className="py-3 px-4" />
+                  <SortableTh label="Valor (BRL)" sortKey="amountCents" activeSortKey={sortKey} sortDirection={sortDirection} onSort={onSort} align="right" className="py-3 px-4 text-right" />
+                </>
+              ) : (
+                <>
+                  <th className="py-3 px-4">Vencimento</th>
+                  <th className="py-3 px-4">Descrição</th>
+                  <th className="py-3 px-4">Parcela</th>
+                  <th className="py-3 px-4">Categoria</th>
+                  <th className="py-3 px-4">Contato</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4 text-right">Valor (BRL)</th>
+                </>
+              )}
               <th className="py-3 px-4 text-right">Recibo</th>
             </tr>
           </thead>
