@@ -97,6 +97,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS companies (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
+    entity_type TEXT NOT NULL DEFAULT 'PJ',
     legal_name TEXT NOT NULL,
     trade_name TEXT NOT NULL DEFAULT '',
     document TEXT NOT NULL DEFAULT '',
@@ -219,6 +220,15 @@ if (!userColumns.some((col) => col.name === 'can_delete')) {
   }
 }
 
+const companyColumns = db.prepare('PRAGMA table_info(companies)').all() as { name: string }[];
+if (!companyColumns.some((col) => col.name === 'entity_type')) {
+  try {
+    db.exec("ALTER TABLE companies ADD COLUMN entity_type TEXT NOT NULL DEFAULT 'PJ'");
+  } catch {
+    // EN: Column already exists — safe to ignore. / PT: Coluna já existe — ignorar.
+  }
+}
+
 /**
  * EN: Fictional RFB Alphanumeric CNPJ (IN RFB nº 2.229/2024) with valid Modulo-11 check digits (64)
  *     used for the default demonstration/test company with FULL license.
@@ -286,13 +296,44 @@ export interface DbSystemLicense {
 }
 
 /**
+ * EN: Resolves a stable license identifier (`storedIdentifier` for `system_licenses.cnpj` and 14-char `engineKey14`
+ *     for the HMAC license engine) so `PF` profiles without CPF keep licensing integrity intact.
+ * PT: Resolve um identificador estável de licença (`storedIdentifier` em `system_licenses.cnpj` e `engineKey14`
+ *     de 14 caracteres para o motor HMAC) mantendo a integridade para perfis `PF` sem CPF.
+ */
+export function resolveCompanyLicenseCnpj(company: {
+  id: string;
+  document?: string | null;
+  entity_type?: string | null;
+}): { storedIdentifier: string; engineKey14: string } {
+  const rawDoc = String(company.document || '').trim();
+  const isPF = company.entity_type === 'PF';
+  if (isPF && !rawDoc) {
+    const shortId = company.id.slice(0, 8).toUpperCase();
+    const storedIdentifier = `PF-${shortId}`;
+    const alnumId = company.id
+      .replace(/[^a-zA-Z0-9]/g, '')
+      .toUpperCase()
+      .padEnd(12, '0')
+      .slice(0, 12);
+    return { storedIdentifier, engineKey14: `PF${alnumId}` };
+  }
+  const clean = rawDoc.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (isPF && clean.length > 0 && clean.length < 14) {
+    return { storedIdentifier: clean, engineKey14: clean.padStart(14, '0') };
+  }
+  const normalized = normalizeLicenseCnpj(rawDoc);
+  return { storedIdentifier: normalized, engineKey14: normalized.padStart(14, '0').slice(0, 14) };
+}
+
+/**
  * EN: Ensures a company has a license record in `system_licenses`; creates one valid for `initialDays` if missing.
  * PT: Garante que uma empresa possua licença registrada em `system_licenses`; cria uma válida por `initialDays` caso não exista.
  */
 export function ensureLicenseForCompany(companyId: string, initialDays = 365): DbSystemLicense | null {
   const company = db
-    .prepare('SELECT id, document FROM companies WHERE id = ?')
-    .get(companyId) as { id: string; document: string } | undefined;
+    .prepare('SELECT id, document, entity_type FROM companies WHERE id = ?')
+    .get(companyId) as { id: string; document: string; entity_type?: string } | undefined;
   if (!company) return null;
 
   const existing = db
@@ -302,8 +343,8 @@ export function ensureLicenseForCompany(companyId: string, initialDays = 365): D
 
   const today = getSystemDateISO();
   const validUntil = addDaysToISODate(today, initialDays);
-  const cleanCnpj = normalizeLicenseCnpj(company.document);
-  const licenseKey = generateLicenseCode(cleanCnpj, validUntil);
+  const { storedIdentifier, engineKey14 } = resolveCompanyLicenseCnpj(company);
+  const licenseKey = generateLicenseCode(engineKey14, validUntil);
   const now = new Date().toISOString();
   const id = crypto.randomUUID();
 
@@ -311,7 +352,7 @@ export function ensureLicenseForCompany(companyId: string, initialDays = 365): D
     INSERT INTO system_licenses (
       id, company_id, cnpj, license_key, valid_until, is_active, created_at, updated_at
     ) VALUES (?, ?, ?, ?, ?, 1, ?, ?)
-  `).run(id, company.id, cleanCnpj, licenseKey, validUntil, now, now);
+  `).run(id, company.id, storedIdentifier, licenseKey, validUntil, now, now);
 
   return db.prepare('SELECT * FROM system_licenses WHERE id = ?').get(id) as DbSystemLicense;
 }
@@ -330,8 +371,8 @@ export function ensureLicenseForCompany(companyId: string, initialDays = 365): D
  */
 export function renewCompanyLicense(companyId: string, daysToAdd: number): DbSystemLicense {
   const company = db
-    .prepare('SELECT id, document FROM companies WHERE id = ?')
-    .get(companyId) as { id: string; document: string } | undefined;
+    .prepare('SELECT id, document, entity_type FROM companies WHERE id = ?')
+    .get(companyId) as { id: string; document: string; entity_type?: string } | undefined;
 
   if (!company) {
     throw new Error('Empresa não encontrada para renovação de licença.');
@@ -339,7 +380,7 @@ export function renewCompanyLicense(companyId: string, daysToAdd: number): DbSys
 
   const safeDays = Math.max(1, Math.trunc(Number(daysToAdd) || 30));
   const today = getSystemDateISO();
-  const cleanCnpj = normalizeLicenseCnpj(company.document);
+  const { storedIdentifier, engineKey14 } = resolveCompanyLicenseCnpj(company);
   const now = new Date().toISOString();
 
   const current = db
@@ -348,26 +389,26 @@ export function renewCompanyLicense(companyId: string, daysToAdd: number): DbSys
 
   if (!current) {
     const validUntil = addDaysToISODate(today, safeDays);
-    const licenseKey = generateLicenseCode(cleanCnpj, validUntil);
+    const licenseKey = generateLicenseCode(engineKey14, validUntil);
     const id = crypto.randomUUID();
     db.prepare(`
       INSERT INTO system_licenses (
         id, company_id, cnpj, license_key, valid_until, is_active, created_at, updated_at
       ) VALUES (?, ?, ?, ?, ?, 1, ?, ?)
-    `).run(id, companyId, cleanCnpj, licenseKey, validUntil, now, now);
+    `).run(id, companyId, storedIdentifier, licenseKey, validUntil, now, now);
     return db.prepare('SELECT * FROM system_licenses WHERE id = ?').get(id) as DbSystemLicense;
   }
 
   const currentRemaining = calculateDaysRemaining(current.valid_until, today);
   const baseDate = currentRemaining >= 0 ? current.valid_until : today;
   const nextValidUntil = addDaysToISODate(baseDate, safeDays);
-  const nextLicenseKey = generateLicenseCode(cleanCnpj, nextValidUntil);
+  const nextLicenseKey = generateLicenseCode(engineKey14, nextValidUntil);
 
   db.prepare(`
     UPDATE system_licenses
     SET cnpj = ?, license_key = ?, valid_until = ?, is_active = 1, updated_at = ?
     WHERE id = ?
-  `).run(cleanCnpj, nextLicenseKey, nextValidUntil, now, current.id);
+  `).run(storedIdentifier, nextLicenseKey, nextValidUntil, now, current.id);
 
   return db.prepare('SELECT * FROM system_licenses WHERE id = ?').get(current.id) as DbSystemLicense;
 }
@@ -404,7 +445,8 @@ export function seedDefaultLicenses(): void {
   // PT: Atualiza eventual empresa padrão sem CNPJ (ou com placeholder antigo) para o CNPJ fictício alfanumérico + Licença FULL.
   const blankDefaultCompanies = db.prepare(`
     SELECT id FROM companies
-    WHERE document = '' OR legal_name = 'Minha Empresa Principal Ltda'
+    WHERE (document = '' AND COALESCE(entity_type, 'PJ') != 'PF')
+       OR legal_name = 'Minha Empresa Principal Ltda'
   `).all() as { id: string }[];
 
   const now = new Date().toISOString();

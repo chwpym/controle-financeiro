@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Building2, Check, ChevronDown, Globe, Settings } from 'lucide-react';
+import { Building2, Check, ChevronDown, Globe, Settings, User } from 'lucide-react';
 import type { Company } from '../../types';
 
 export interface CompanySelectorProps {
@@ -78,10 +78,15 @@ export const CompanySelector: React.FC<CompanySelectorProps> = ({
                 alt={selectedCompany.tradeName}
                 className="w-4 h-4 rounded-xs object-contain shrink-0 bg-white dark:bg-slate-800 border border-slate-200/60 dark:border-slate-700/60"
               />
+            ) : selectedCompany.entityType === 'PF' ? (
+              <User
+                className="w-4 h-4 shrink-0"
+                style={{ color: selectedCompany.color || '#0F766E' }}
+              />
             ) : (
-              <span
-                className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-black/10 dark:ring-white/20"
-                style={{ backgroundColor: selectedCompany.color || '#0F766E' }}
+              <Building2
+                className="w-4 h-4 shrink-0"
+                style={{ color: selectedCompany.color || '#0F766E' }}
               />
             )}
             <span className="truncate max-w-[130px] sm:max-w-[160px] text-left">
@@ -174,6 +179,7 @@ export const CompanySelector: React.FC<CompanySelectorProps> = ({
             ) : (
               activeCompanies.map((comp) => {
                 const isSelected = selectedCompanyId === comp.id;
+                const isPF = comp.entityType === 'PF';
                 return (
                   <button
                     key={comp.id}
@@ -200,22 +206,37 @@ export const CompanySelector: React.FC<CompanySelectorProps> = ({
                           className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 text-white font-bold text-xs"
                           style={{ backgroundColor: comp.color || '#0F766E' }}
                         >
-                          {(comp.tradeName || comp.legalName || 'E').slice(0, 1).toUpperCase()}
+                          {isPF ? <User className="w-3.5 h-3.5" /> : <Building2 className="w-3.5 h-3.5" />}
                         </div>
                       )}
                       <div className="min-w-0">
                         <div className="text-xs truncate flex items-center gap-1.5">
                           <span className="truncate">{comp.tradeName || comp.legalName}</span>
+                          <span
+                            className={`px-1.5 py-0.2 rounded-xs text-[9px] font-bold uppercase tracking-wider shrink-0 border ${
+                              isPF
+                                ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200/70 dark:border-indigo-800/70'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                            }`}
+                          >
+                            {isPF ? 'PF' : 'PJ'}
+                          </span>
                           {comp.isDefault && (
                             <span className="px-1.5 py-0.2 rounded-xs bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[9px] font-bold uppercase tracking-wider shrink-0 border border-amber-200/60 dark:border-amber-800/60">
                               Padrão
                             </span>
                           )}
                         </div>
-                        {comp.document && (
+                        {isPF ? (
                           <div className="text-[10px] text-slate-400 dark:text-slate-500 font-mono-tabular truncate">
-                            CNPJ: {comp.document}
+                            {comp.document ? `CPF: ${comp.document}` : 'Controle Pessoal / Familiar'}
                           </div>
+                        ) : (
+                          comp.document && (
+                            <div className="text-[10px] text-slate-400 dark:text-slate-500 font-mono-tabular truncate">
+                              CNPJ: {comp.document}
+                            </div>
+                          )
                         )}
                       </div>
                     </div>

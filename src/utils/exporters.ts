@@ -234,6 +234,14 @@ function drawHalfSheetCompanyHeader(
   doc.setLineWidth(0.2);
 
   if (company) {
+    const isPF = company.entityType === 'PF';
+    const trimmedDoc = company.document?.trim();
+    const docLabel = trimmedDoc ? `${isPF ? 'CPF' : 'CNPJ'}: ${trimmedDoc}` : null;
+    const legalSub =
+      company.tradeName && company.legalName && company.legalName !== company.tradeName
+        ? company.legalName
+        : null;
+
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10.5);
     doc.setTextColor(15, 23, 42);
@@ -243,13 +251,15 @@ function drawHalfSheetCompanyHeader(
     doc.setFontSize(7.2);
     doc.setTextColor(51, 65, 85);
     const subInfo = [
-      company.legalName && company.legalName !== company.tradeName ? company.legalName : null,
-      company.document ? `CNPJ: ${company.document}` : null,
+      legalSub,
+      docLabel,
       company.phone ? `Tel: ${company.phone}` : null,
     ]
       .filter(Boolean)
       .join('  |  ');
-    doc.text(subInfo.slice(0, 95), 16, offsetY + 11);
+    if (subInfo) {
+      doc.text(subInfo.slice(0, 95), 16, offsetY + 11);
+    }
 
     const companyAddress = [
       [company.street, company.number].filter(Boolean).join(', '),
@@ -259,7 +269,11 @@ function drawHalfSheetCompanyHeader(
     ]
       .filter(Boolean)
       .join(' · ');
-    doc.text((companyAddress || 'Endereço comercial').slice(0, 95), 16, offsetY + 15.3);
+    if (companyAddress) {
+      doc.text(companyAddress.slice(0, 95), 16, subInfo ? offsetY + 15.3 : offsetY + 11.5);
+    } else if (!isPF) {
+      doc.text('Endereço comercial', 16, offsetY + 15.3);
+    }
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);

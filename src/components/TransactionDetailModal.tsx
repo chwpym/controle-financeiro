@@ -47,6 +47,20 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
         companies[0]
       : undefined);
 
+  const isCompanyPF = resolvedCompany?.entityType === 'PF';
+
+  const companyMetaParts = resolvedCompany
+    ? [
+        resolvedCompany.document?.trim()
+          ? `${isCompanyPF ? 'CPF' : 'CNPJ'}: ${resolvedCompany.document.trim()}`
+          : null,
+        resolvedCompany.phone ? `Tel: ${resolvedCompany.phone}` : null,
+        !isCompanyPF && resolvedCompany.stateRegistration
+          ? `IE: ${resolvedCompany.stateRegistration}`
+          : null,
+      ].filter(Boolean)
+    : [];
+
   const companyAddress = resolvedCompany
     ? [
         [resolvedCompany.street, resolvedCompany.number].filter(Boolean).join(', '),
@@ -136,26 +150,24 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
                   className="w-20 h-14 shrink-0 rounded-xl flex items-center justify-center text-white font-bold text-lg shadow-2xs"
                   style={{ backgroundColor: resolvedCompany.color || '#0F766E' }}
                 >
-                  {(resolvedCompany.tradeName || resolvedCompany.legalName || 'E').slice(0, 1).toUpperCase()}
+                  {isCompanyPF ? (
+                    <User className="w-6 h-6" />
+                  ) : (
+                    (resolvedCompany.tradeName || resolvedCompany.legalName || 'E').slice(0, 1).toUpperCase()
+                  )}
                 </div>
               )}
 
               <div className="flex-1 min-w-0 space-y-0.5">
                 <div className="text-[10px] font-semibold uppercase tracking-wider text-teal-700 dark:text-teal-400">
-                  Empresa Emitente / Unidade
+                  {isCompanyPF ? 'Perfil Pessoal / Familiar' : 'Empresa Emitente / Unidade'}
                 </div>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
                   {resolvedCompany.tradeName || resolvedCompany.legalName}
                 </h3>
-                {(resolvedCompany.document || resolvedCompany.phone || resolvedCompany.stateRegistration) && (
+                {companyMetaParts.length > 0 && (
                   <div className="text-xs font-mono-tabular text-slate-600 dark:text-slate-300">
-                    {[
-                      resolvedCompany.document ? `CNPJ: ${resolvedCompany.document}` : null,
-                      resolvedCompany.phone ? `Tel: ${resolvedCompany.phone}` : null,
-                      resolvedCompany.stateRegistration ? `IE: ${resolvedCompany.stateRegistration}` : null,
-                    ]
-                      .filter(Boolean)
-                      .join(' • ')}
+                    {companyMetaParts.join(' • ')}
                   </div>
                 )}
                 {companyAddress && (

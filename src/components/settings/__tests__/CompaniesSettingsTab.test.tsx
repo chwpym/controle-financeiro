@@ -296,4 +296,86 @@ describe('CompaniesSettingsTab', () => {
     const latestCallArg = onCompaniesChange.mock.calls[onCompaniesChange.mock.calls.length - 1][0];
     expect(latestCallArg).toEqual([mockCompanies[0], updatedStatusComp]);
   });
+
+  it('8. Allows creating a Pessoa Física / Familiar profile without CPF and renders PF badge and label', async () => {
+    const createdPfProfile: Company = {
+      id: 'comp-pf-1',
+      userId: 'user-1',
+      entityType: 'PF',
+      legalName: 'Finanças da Família',
+      tradeName: 'Casa / Família',
+      document: '',
+      stateRegistration: '',
+      municipalRegistration: '',
+      status: 'active',
+      email: '',
+      phone: '',
+      whatsapp: '',
+      cep: '',
+      street: '',
+      number: '',
+      complement: '',
+      neighborhood: '',
+      city: '',
+      state: '',
+      logoDataUrl: '',
+      color: '#0F766E',
+      isDefault: false,
+      createdAt: '2026-03-01T00:00:00Z',
+      updatedAt: '2026-03-01T00:00:00Z',
+    };
+
+    const onNotify = vi.fn();
+    vi.mocked(api.createCompany).mockResolvedValueOnce({ company: createdPfProfile });
+
+    render(<CompaniesSettingsTab initialCompanies={mockCompanies} onNotify={onNotify} />);
+
+    // Open create drawer
+    fireEvent.click(screen.getByRole('button', { name: /Nova Empresa/i }));
+
+    // Switch to Pessoa Física / Familiar tab
+    const pfTab = screen.getByRole('tab', { name: /Pessoa Física \/ Familiar/i });
+    fireEvent.click(pfTab);
+    expect(pfTab).toHaveAttribute('aria-selected', 'true');
+
+    // CNPJ lookup button and IE/IM fields should be hidden; CPF (Opcional) should be visible
+    expect(screen.queryByTestId('company-lookup-cnpj-btn')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Inscrição Estadual/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Inscrição Municipal/i)).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/CPF \(Opcional\)/i)).toBeInTheDocument();
+
+    // Fill only Nome / Apelido do Perfil, leaving CPF blank
+    const nameInput = screen.getByLabelText(/Nome \/ Apelido do Perfil/i);
+    fireEvent.change(nameInput, { target: { value: 'Finanças da Família' } });
+
+    const shortDescInput = screen.getByLabelText(/Descrição Curta \(opcional\)/i);
+    fireEvent.change(shortDescInput, { target: { value: 'Casa / Família' } });
+
+    // Submit form
+    fireEvent.click(screen.getByRole('button', { name: /Cadastrar Empresa/i }));
+
+    await waitFor(() => {
+      expect(api.createCompany).toHaveBeenCalledTimes(1);
+    });
+
+    expect(api.createCompany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        entityType: 'PF',
+        legalName: 'Finanças da Família',
+        tradeName: 'Casa / Família',
+        document: '',
+        stateRegistration: '',
+        municipalRegistration: '',
+      })
+    );
+
+    // Ensure no CNPJ error alert appeared
+    expect(screen.queryByTestId('cnpj-invalid-warning')).not.toBeInTheDocument();
+    expect(screen.queryByText(/CNPJ inválido/i)).not.toBeInTheDocument();
+
+    // New card should display PF badge and Controle Pessoal / Familiar
+    const card = await screen.findByTestId('company-card-comp-pf-1');
+    expect(card).toHaveTextContent('PF');
+    expect(card).toHaveTextContent('Controle Pessoal / Familiar');
+  });
 });

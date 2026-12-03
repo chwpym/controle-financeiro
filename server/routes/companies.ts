@@ -3,7 +3,7 @@ import express from 'express';
 import type { Response } from 'express';
 import { db, ensureLicenseForCompany, seedDefaultCompanyForUser } from '../db';
 import { requireAuth, type AuthedRequest } from '../middleware/auth';
-import type { Company } from '../../src/types';
+import type { Company, CompanyEntityType } from '../../src/types';
 
 const router = express.Router();
 
@@ -44,10 +44,40 @@ function isValidCNPJ(value: string | null | undefined): boolean {
   return d2 === Number(clean[13]);
 }
 
+function normalizeDoc(value: string | null | undefined): string {
+  return String(value || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+}
+
+function findDuplicateCompanyDocument(
+  uid: string,
+  cleanDoc: string,
+  excludeId?: string
+): { id: string; legal_name: string; trade_name: string } | null {
+  if (!cleanDoc) return null;
+  const rows = excludeId
+    ? (db
+        .prepare('SELECT id, legal_name, trade_name, document FROM companies WHERE user_id = ? AND id != ?')
+        .all(uid, excludeId) as { id: string; legal_name: string; trade_name: string; document: string }[])
+    : (db
+        .prepare('SELECT id, legal_name, trade_name, document FROM companies WHERE user_id = ?')
+        .all(uid) as { id: string; legal_name: string; trade_name: string; document: string }[]);
+
+  for (const row of rows) {
+    const existingClean = normalizeDoc(row.document);
+    if (existingClean && existingClean === cleanDoc) {
+      return row;
+    }
+  }
+  return null;
+}
+
 function mapCompany(row: any): Company {
   return {
     id: row.id,
     userId: row.user_id,
+    entityType: row.entity_type === 'PF' ? 'PF' : 'PJ',
     legalName: row.legal_name,
     tradeName: row.trade_name || '',
     document: row.document || '',
@@ -143,17 +173,34 @@ router.post('/', (req: AuthedRequest, res: Response): void => {
   const uid = req.authUser!.id;
   const body = req.body || {};
 
+  const entityType: CompanyEntityType = body.entityType === 'PF' ? 'PF' : 'PJ';
   const legalName = String(body.legalName || '').trim();
   if (!legalName) {
-    res.status(400).json({ error: 'A Razão Social é obrigatória.' });
+    res.status(400).json({
+      error: entityType === 'PF' ? 'O Nome / Apelido do Perfil é obrigatório.' : 'A Razão Social é obrigatória.',
+    });
     return;
   }
 
   const document = String(body.document || '').trim();
-  const cleanDoc = document.toUpperCase().replace(/[^A-Z0-9]/g, '');
-  if (!cleanDoc || !isValidCNPJ(cleanDoc)) {
-    res.status(400).json({ error: 'CNPJ inválido ou obrigatório.' });
-    return;
+  const cleanDoc = normalizeDoc(document);
+
+  if (entityType === 'PJ') {
+    if (!cleanDoc || !isValidCNPJ(cleanDoc)) {
+      res.status(400).json({ error: 'CNPJ inválido ou obrigatório.' });
+      return;
+    }
+    const duplicate = findDuplicateCompanyDocument(uid, cleanDoc);
+    if (duplicate) {
+      res.status(400).json({ error: 'Este CNPJ já está cadastrado em outra empresa.' });
+      return;
+    }
+  } else if (cleanDoc) {
+    const duplicate = findDuplicateCompanyDocument(uid, cleanDoc);
+    if (duplicate) {
+      res.status(400).json({ error: 'Este CPF já está cadastrado em outro perfil.' });
+      return;
+    }
   }
 
   const countRow = db.prepare('SELECT COUNT(*) as total FROM companies WHERE user_id = ?').get(uid) as { total: number };
@@ -169,19 +216,20 @@ router.post('/', (req: AuthedRequest, res: Response): void => {
 
   db.prepare(`
     INSERT INTO companies (
-      id, user_id, legal_name, trade_name, document, state_registration,
+      id, user_id, entity_type, legal_name, trade_name, document, state_registration,
       municipal_registration, status, email, phone, whatsapp, cep, street,
       number, complement, neighborhood, city, state, logo_data_url, color,
       is_default, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     id,
     uid,
+    entityType,
     legalName.slice(0, 200),
     String(body.tradeName || '').trim().slice(0, 200),
     document.slice(0, 30),
-    String(body.stateRegistration || '').trim().slice(0, 50),
-    String(body.municipalRegistration || '').trim().slice(0, 50),
+    entityType === 'PF' ? '' : String(body.stateRegistration || '').trim().slice(0, 50),
+    entityType === 'PF' ? '' : String(body.municipalRegistration || '').trim().slice(0, 50),
     body.status === 'inactive' && !isDefault ? 'inactive' : 'active',
     String(body.email || '').trim().slice(0, 120),
     String(body.phone || '').trim().slice(0, 40),
@@ -220,21 +268,47 @@ router.put('/:id', (req: AuthedRequest, res: Response): void => {
     return;
   }
 
+  const entityType: CompanyEntityType =
+    body.entityType !== undefined
+      ? body.entityType === 'PF'
+        ? 'PF'
+        : 'PJ'
+      : existing.entity_type === 'PF'
+        ? 'PF'
+        : 'PJ';
+
   const legalName = body.legalName !== undefined ? String(body.legalName).trim() : existing.legal_name;
   if (!legalName) {
-    res.status(400).json({ error: 'A Razão Social é obrigatória.' });
+    res.status(400).json({
+      error: entityType === 'PF' ? 'O Nome / Apelido do Perfil é obrigatório.' : 'A Razão Social é obrigatória.',
+    });
     return;
   }
 
-  let document = existing.document;
-  if (body.document !== undefined) {
-    const rawDoc = String(body.document).trim();
-    const cleanDoc = rawDoc.toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (cleanDoc && !isValidCNPJ(cleanDoc)) {
-      res.status(400).json({ error: 'CNPJ inválido.' });
+  const document =
+    body.document !== undefined ? String(body.document).trim() : String(existing.document || '').trim();
+  const cleanDoc = normalizeDoc(document);
+
+  if (entityType === 'PJ') {
+    if (body.document !== undefined || existing.entity_type === 'PF') {
+      if (!cleanDoc || !isValidCNPJ(cleanDoc)) {
+        res.status(400).json({ error: 'CNPJ inválido ou obrigatório.' });
+        return;
+      }
+    }
+    if (cleanDoc) {
+      const duplicate = findDuplicateCompanyDocument(uid, cleanDoc, id);
+      if (duplicate) {
+        res.status(400).json({ error: 'Este CNPJ já está cadastrado em outra empresa.' });
+        return;
+      }
+    }
+  } else if (cleanDoc) {
+    const duplicate = findDuplicateCompanyDocument(uid, cleanDoc, id);
+    if (duplicate) {
+      res.status(400).json({ error: 'Este CPF já está cadastrado em outro perfil.' });
       return;
     }
-    document = rawDoc;
   }
 
   const isDefault = body.isDefault !== undefined ? Boolean(body.isDefault) : Boolean(existing.is_default);
@@ -248,6 +322,7 @@ router.put('/:id', (req: AuthedRequest, res: Response): void => {
 
   db.prepare(`
     UPDATE companies SET
+      entity_type = ?,
       legal_name = ?,
       trade_name = ?,
       document = ?,
@@ -270,11 +345,16 @@ router.put('/:id', (req: AuthedRequest, res: Response): void => {
       updated_at = ?
     WHERE id = ? AND user_id = ?
   `).run(
+    entityType,
     legalName.slice(0, 200),
     String(body.tradeName !== undefined ? body.tradeName : existing.trade_name).trim().slice(0, 200),
     document.slice(0, 30),
-    String(body.stateRegistration !== undefined ? body.stateRegistration : existing.state_registration).trim().slice(0, 50),
-    String(body.municipalRegistration !== undefined ? body.municipalRegistration : existing.municipal_registration).trim().slice(0, 50),
+    entityType === 'PF'
+      ? ''
+      : String(body.stateRegistration !== undefined ? body.stateRegistration : existing.state_registration).trim().slice(0, 50),
+    entityType === 'PF'
+      ? ''
+      : String(body.municipalRegistration !== undefined ? body.municipalRegistration : existing.municipal_registration).trim().slice(0, 50),
     nextStatus,
     String(body.email !== undefined ? body.email : existing.email).trim().slice(0, 120),
     String(body.phone !== undefined ? body.phone : existing.phone).trim().slice(0, 40),

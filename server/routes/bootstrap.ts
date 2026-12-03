@@ -48,7 +48,7 @@ function getSnapshotData(uid: string) {
   let rawCompanies: Array<Record<string, unknown>> = [];
   if (user && (user.role === 'master' || user.role === 'admin')) {
     rawCompanies = db.prepare(`
-      SELECT id, user_id as userId, legal_name as legalName, trade_name as tradeName,
+      SELECT id, user_id as userId, entity_type as entityType, legal_name as legalName, trade_name as tradeName,
         document, state_registration as stateRegistration,
         municipal_registration as municipalRegistration, status, email, phone,
         whatsapp, cep, street, number, complement, neighborhood, city, state,
@@ -58,7 +58,7 @@ function getSnapshotData(uid: string) {
     `).all() as Array<Record<string, unknown>>;
   } else {
     rawCompanies = db.prepare(`
-      SELECT id, user_id as userId, legal_name as legalName, trade_name as tradeName,
+      SELECT id, user_id as userId, entity_type as entityType, legal_name as legalName, trade_name as tradeName,
         document, state_registration as stateRegistration,
         municipal_registration as municipalRegistration, status, email, phone,
         whatsapp, cep, street, number, complement, neighborhood, city, state,
@@ -86,6 +86,7 @@ function getSnapshotData(uid: string) {
     }
     return {
       ...c,
+      entityType: c.entityType === 'PF' ? 'PF' : 'PJ',
       isDefault: isDef,
     };
   });

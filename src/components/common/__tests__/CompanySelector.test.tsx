@@ -158,4 +158,83 @@ describe('CompanySelector', () => {
     expect(onManage).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('company-selector-dropdown')).not.toBeInTheDocument();
   });
+
+  it('renders PF entities with PF badge and "Controle Pessoal / Familiar" when document is blank', () => {
+    const pfCompanies: Company[] = [
+      ...mockCompanies,
+      {
+        id: 'comp-pf-no-doc',
+        userId: 'user-1',
+        entityType: 'PF',
+        legalName: 'Finanças Pessoais',
+        tradeName: 'Casa / Família',
+        document: '',
+        stateRegistration: '',
+        municipalRegistration: '',
+        status: 'active',
+        email: '',
+        phone: '',
+        whatsapp: '',
+        cep: '',
+        street: '',
+        number: '',
+        complement: '',
+        neighborhood: '',
+        city: '',
+        state: '',
+        logoDataUrl: '',
+        color: '#4F46E5',
+        isDefault: false,
+        createdAt: '2026-01-04T00:00:00.000Z',
+        updatedAt: '2026-01-04T00:00:00.000Z',
+      },
+      {
+        id: 'comp-pf-with-cpf',
+        userId: 'user-1',
+        entityType: 'PF',
+        legalName: 'João Silva',
+        tradeName: '',
+        document: '123.456.789-00',
+        stateRegistration: '',
+        municipalRegistration: '',
+        status: 'active',
+        email: '',
+        phone: '',
+        whatsapp: '',
+        cep: '',
+        street: '',
+        number: '',
+        complement: '',
+        neighborhood: '',
+        city: '',
+        state: '',
+        logoDataUrl: '',
+        color: '#0D9488',
+        isDefault: false,
+        createdAt: '2026-01-05T00:00:00.000Z',
+        updatedAt: '2026-01-05T00:00:00.000Z',
+      },
+    ];
+
+    render(
+      <CompanySelector
+        companies={pfCompanies}
+        selectedCompanyId="all"
+        onSelectCompany={vi.fn()}
+        onManageCompanies={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByTestId('company-selector-trigger'));
+
+    const pfNoDocOption = screen.getByTestId('company-option-comp-pf-no-doc');
+    expect(pfNoDocOption).toHaveTextContent('PF');
+    expect(pfNoDocOption).toHaveTextContent('Controle Pessoal / Familiar');
+    expect(pfNoDocOption).not.toHaveTextContent('CNPJ:');
+
+    const pfWithCpfOption = screen.getByTestId('company-option-comp-pf-with-cpf');
+    expect(pfWithCpfOption).toHaveTextContent('PF');
+    expect(pfWithCpfOption).toHaveTextContent('CPF: 123.456.789-00');
+    expect(pfWithCpfOption).not.toHaveTextContent('CNPJ:');
+  });
 });

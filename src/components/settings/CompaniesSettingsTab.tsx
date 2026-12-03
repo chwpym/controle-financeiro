@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -18,11 +18,12 @@ import {
   Star,
   Trash2,
   Upload,
+  User,
   X,
 } from 'lucide-react';
-import type { Company, CompanyStatus } from '../../types';
+import type { Company, CompanyEntityType, CompanyStatus } from '../../types';
 import { api } from '../../utils/api';
-import { cleanDocumentDigits, isValidCNPJ, maskCEP, maskCNPJ } from '../../utils/format';
+import { cleanDocumentDigits, isValidCNPJ, maskCEP, maskCNPJ, maskCPF } from '../../utils/format';
 
 export const COLOR_PRESETS = [
   '#0F766E',
@@ -44,6 +45,7 @@ export const COMPANY_TAG_COLORS = COLOR_PRESETS;
 
 interface CompanyFormData {
   id?: string;
+  entityType: CompanyEntityType;
   legalName: string;
   tradeName: string;
   document: string;
@@ -66,6 +68,7 @@ interface CompanyFormData {
 }
 
 const emptyForm: CompanyFormData = {
+  entityType: 'PJ',
   legalName: '',
   tradeName: '',
   document: '',
@@ -113,6 +116,11 @@ export const CompaniesSettingsTab: React.FC<CompaniesSettingsTabProps> = ({
   const [deleting, setDeleting] = useState(false);
 
   const fileInputId = useId();
+  const legalNameInputId = useId();
+  const tradeNameInputId = useId();
+  const documentInputId = useId();
+  const pjTabRef = useRef<HTMLButtonElement>(null);
+  const pfTabRef = useRef<HTMLButtonElement>(null);
 
   // Load companies
   const loadCompanies = async () => {
@@ -158,11 +166,13 @@ export const CompaniesSettingsTab: React.FC<CompaniesSettingsTabProps> = ({
 
   // Handle open Drawer for Edit
   const handleOpenEdit = (comp: Company) => {
+    const entityType: CompanyEntityType = comp.entityType === 'PF' ? 'PF' : 'PJ';
     setForm({
       id: comp.id,
+      entityType,
       legalName: comp.legalName,
       tradeName: comp.tradeName,
-      document: comp.document ? maskCNPJ(comp.document) : '',
+      document: comp.document ? (entityType === 'PF' ? maskCPF(comp.document) : maskCNPJ(comp.document)) : '',
       stateRegistration: comp.stateRegistration,
       municipalRegistration: comp.municipalRegistration,
       status: comp.status,
@@ -183,6 +193,21 @@ export const CompaniesSettingsTab: React.FC<CompaniesSettingsTabProps> = ({
     setActiveDrawerTab('general');
     setFormFeedback(null);
     setDrawerOpen(true);
+  };
+
+  const handleChangeEntityType = (nextType: CompanyEntityType) => {
+    setFormFeedback(null);
+    setForm((prev) => ({
+      ...prev,
+      entityType: nextType,
+      document: prev.document
+        ? nextType === 'PF'
+          ? maskCPF(prev.document)
+          : maskCNPJ(prev.document)
+        : '',
+      stateRegistration: nextType === 'PF' ? '' : prev.stateRegistration,
+      municipalRegistration: nextType === 'PF' ? '' : prev.municipalRegistration,
+    }));
   };
 
   // CEP lookup
@@ -294,11 +319,13 @@ export const CompaniesSettingsTab: React.FC<CompaniesSettingsTabProps> = ({
     setForm((prev) => ({ ...prev, logoDataUrl: '' }));
   };
 
-  // CNPJ status
+  const isPF = form.entityType === 'PF';
+
+  // CNPJ status (apenas para Pessoa Jurídica)
   const cleanCnpjDigits = cleanDocumentDigits(form.document);
-  const isCnpjComplete = cleanCnpjDigits.length === 14;
-  const isCnpjValid = isValidCNPJ(cleanCnpjDigits);
-  const showCnpjInvalidAlert = cleanCnpjDigits.length > 0 && isCnpjComplete && !isCnpjValid;
+  const isCnpjComplete = !isPF && cleanCnpjDigits.length === 14;
+  const isCnpjValid = !isPF && isValidCNPJ(cleanCnpjDigits);
+  const showCnpjInvalidAlert = !isPF && cleanCnpjDigits.length > 0 && isCnpjComplete && !isCnpjValid;
 
   // Submit Drawer Form
   const handleSubmitForm = async (e: React.FormEvent) => {
@@ -307,32 +334,38 @@ export const CompaniesSettingsTab: React.FC<CompaniesSettingsTabProps> = ({
 
     if (!form.legalName.trim()) {
       setActiveDrawerTab('general');
-      setFormFeedback({ kind: 'error', text: 'A Razão Social é obrigatória.' });
+      setFormFeedback({
+        kind: 'error',
+        text: isPF ? 'O Nome / Apelido do Perfil é obrigatório.' : 'A Razão Social é obrigatória.',
+      });
       return;
     }
 
-    if (!form.id) {
-      // For creation, CNPJ is required & validated
-      if (!cleanCnpjDigits || !isCnpjValid) {
+    if (!isPF) {
+      if (!form.id) {
+        // For PJ creation, CNPJ is required & validated
+        if (!cleanCnpjDigits || !isCnpjValid) {
+          setActiveDrawerTab('general');
+          setFormFeedback({ kind: 'error', text: 'Informe um CNPJ válido com 14 dígitos.' });
+          return;
+        }
+      } else if (cleanCnpjDigits && !isCnpjValid) {
         setActiveDrawerTab('general');
-        setFormFeedback({ kind: 'error', text: 'Informe um CNPJ válido com 14 dígitos.' });
+        setFormFeedback({ kind: 'error', text: 'O CNPJ informado é inválido.' });
         return;
       }
-    } else if (cleanCnpjDigits && !isCnpjValid) {
-      setActiveDrawerTab('general');
-      setFormFeedback({ kind: 'error', text: 'O CNPJ informado é inválido.' });
-      return;
     }
 
     setSaving(true);
     try {
       if (form.id) {
         const res = await api.updateCompany(form.id, {
+          entityType: form.entityType,
           legalName: form.legalName.trim(),
           tradeName: form.tradeName.trim(),
           document: form.document.trim(),
-          stateRegistration: form.stateRegistration.trim(),
-          municipalRegistration: form.municipalRegistration.trim(),
+          stateRegistration: isPF ? '' : form.stateRegistration.trim(),
+          municipalRegistration: isPF ? '' : form.municipalRegistration.trim(),
           status: form.status,
           email: form.email.trim(),
           phone: form.phone.trim(),
@@ -358,11 +391,12 @@ export const CompaniesSettingsTab: React.FC<CompaniesSettingsTabProps> = ({
         onNotify?.(`Empresa "${res.company.tradeName || res.company.legalName}" atualizada com sucesso!`, 'success');
       } else {
         const res = await api.createCompany({
+          entityType: form.entityType,
           legalName: form.legalName.trim(),
           tradeName: form.tradeName.trim(),
           document: form.document.trim(),
-          stateRegistration: form.stateRegistration.trim(),
-          municipalRegistration: form.municipalRegistration.trim(),
+          stateRegistration: isPF ? '' : form.stateRegistration.trim(),
+          municipalRegistration: isPF ? '' : form.municipalRegistration.trim(),
           status: form.status,
           email: form.email.trim(),
           phone: form.phone.trim(),
@@ -499,6 +533,7 @@ export const CompaniesSettingsTab: React.FC<CompaniesSettingsTabProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5" data-testid="companies-grid">
           {companies.map((comp) => {
             const isInactive = comp.status === 'inactive';
+            const compIsPF = comp.entityType === 'PF';
             return (
               <div
                 key={comp.id}
@@ -527,6 +562,11 @@ export const CompaniesSettingsTab: React.FC<CompaniesSettingsTabProps> = ({
                           className="w-full h-full object-contain p-1"
                           data-testid="company-card-logo"
                         />
+                      ) : compIsPF ? (
+                        <User
+                          className="w-7 h-7"
+                          style={{ color: comp.color || '#0F766E' }}
+                        />
                       ) : (
                         <Building2
                           className="w-7 h-7"
@@ -537,6 +577,24 @@ export const CompaniesSettingsTab: React.FC<CompaniesSettingsTabProps> = ({
 
                     <div className="flex-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                        {compIsPF ? (
+                          <span
+                            data-testid="badge-entity-pf"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/80"
+                          >
+                            <User className="w-3 h-3" />
+                            PF
+                          </span>
+                        ) : (
+                          <span
+                            data-testid="badge-entity-pj"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
+                          >
+                            <Building2 className="w-3 h-3" />
+                            PJ
+                          </span>
+                        )}
+
                         {comp.isDefault && (
                           <span
                             data-testid="badge-default"
@@ -581,14 +639,25 @@ export const CompaniesSettingsTab: React.FC<CompaniesSettingsTabProps> = ({
 
                   {/* Details section */}
                   <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-800/70 text-xs text-slate-600 dark:text-slate-400">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-slate-400 dark:text-slate-500">CNPJ:</span>
-                      <span className="font-mono font-medium text-slate-800 dark:text-slate-200">
-                        {comp.document ? maskCNPJ(comp.document) : '—'}
-                      </span>
-                    </div>
+                    {compIsPF && !comp.document ? (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-400 dark:text-slate-500">Perfil:</span>
+                        <span className="font-medium text-indigo-700 dark:text-indigo-300">
+                          Controle Pessoal / Familiar
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-400 dark:text-slate-500">
+                          {compIsPF ? 'CPF:' : 'CNPJ:'}
+                        </span>
+                        <span className="font-mono font-medium text-slate-800 dark:text-slate-200">
+                          {comp.document ? (compIsPF ? maskCPF(comp.document) : maskCNPJ(comp.document)) : '—'}
+                        </span>
+                      </div>
+                    )}
 
-                    {(comp.stateRegistration || comp.municipalRegistration) && (
+                    {!compIsPF && (comp.stateRegistration || comp.municipalRegistration) && (
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-slate-400 dark:text-slate-500">IE / IM:</span>
                         <span className="truncate text-slate-700 dark:text-slate-300">
@@ -718,7 +787,7 @@ export const CompaniesSettingsTab: React.FC<CompaniesSettingsTabProps> = ({
             <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0 bg-slate-50/70 dark:bg-slate-950/40">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/60 dark:border-teal-800/60 flex items-center justify-center text-teal-700 dark:text-teal-400">
-                  <Building2 className="w-5 h-5" />
+                  {isPF ? <User className="w-5 h-5" /> : <Building2 className="w-5 h-5" />}
                 </div>
                 <div>
                   <h2 className="text-base font-semibold text-slate-900 dark:text-white">
@@ -815,6 +884,69 @@ export const CompaniesSettingsTab: React.FC<CompaniesSettingsTabProps> = ({
               {/* TAB 1: Geral & Contato */}
               {activeDrawerTab === 'general' && (
                 <div className="space-y-4">
+                  {/* Accessible Segmented Control: PJ vs PF */}
+                  <div className="space-y-1.5">
+                    <span className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                      Tipo de Perfil / Entidade
+                    </span>
+                    <div
+                      role="tablist"
+                      aria-label="Tipo de entidade"
+                      onKeyDown={(e) => {
+                        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'Home' || e.key === 'End') {
+                          e.preventDefault();
+                          const next: CompanyEntityType =
+                            e.key === 'Home'
+                              ? 'PJ'
+                              : e.key === 'End'
+                                ? 'PF'
+                                : isPF
+                                  ? 'PJ'
+                                  : 'PF';
+                          handleChangeEntityType(next);
+                          if (next === 'PJ') pjTabRef.current?.focus();
+                          else pfTabRef.current?.focus();
+                        }
+                      }}
+                      className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70"
+                    >
+                      <button
+                        ref={pjTabRef}
+                        type="button"
+                        role="tab"
+                        aria-selected={!isPF}
+                        tabIndex={!isPF ? 0 : -1}
+                        data-testid="entity-type-tab-pj"
+                        onClick={() => handleChangeEntityType('PJ')}
+                        className={`relative flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer min-h-[40px] ${
+                          !isPF
+                            ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-xs border-b-2 border-teal-600 dark:border-teal-400'
+                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white border-b-2 border-transparent'
+                        }`}
+                      >
+                        <Building2 className="w-4 h-4 shrink-0" />
+                        <span>Pessoa Jurídica (Empresa)</span>
+                      </button>
+                      <button
+                        ref={pfTabRef}
+                        type="button"
+                        role="tab"
+                        aria-selected={isPF}
+                        tabIndex={isPF ? 0 : -1}
+                        data-testid="entity-type-tab-pf"
+                        onClick={() => handleChangeEntityType('PF')}
+                        className={`relative flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer min-h-[40px] ${
+                          isPF
+                            ? 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 shadow-xs border-b-2 border-indigo-600 dark:border-indigo-400'
+                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white border-b-2 border-transparent'
+                        }`}
+                      >
+                        <User className="w-4 h-4 shrink-0" />
+                        <span>Pessoa Física / Familiar</span>
+                      </button>
+                    </div>
+                  </div>
+
                   {/* Logo Upload + Identification Color Tag Side-by-Side */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
                     {/* Logo Upload Section */}
@@ -923,41 +1055,63 @@ export const CompaniesSettingsTab: React.FC<CompaniesSettingsTabProps> = ({
                     </div>
                   </div>
 
-                  {/* Razão Social & Nome Fantasia */}
+                  {/* Razão Social / Nome do Perfil & Nome Fantasia / Descrição Curta */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div className="sm:col-span-2">
-                      <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                        Razão Social <span className="text-red-500">*</span>
+                      <label
+                        htmlFor={legalNameInputId}
+                        className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                      >
+                        {isPF ? 'Nome / Apelido do Perfil' : 'Razão Social'}{' '}
+                        <span className="text-red-500">*</span>
                       </label>
                       <input
+                        id={legalNameInputId}
                         type="text"
                         required
                         value={form.legalName}
                         onChange={(e) => setForm((prev) => ({ ...prev, legalName: e.target.value }))}
-                        placeholder="Ex: Minha Empresa Suprimentos Ltda"
+                        placeholder={
+                          isPF
+                            ? 'Ex: Finanças Pessoais, Casa / Família'
+                            : 'Ex: Minha Empresa Suprimentos Ltda'
+                        }
                         className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm focus:outline-hidden focus:ring-2 focus:ring-teal-500 min-h-[42px]"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                        Nome Fantasia
+                      <label
+                        htmlFor={tradeNameInputId}
+                        className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                      >
+                        {isPF ? 'Descrição Curta (opcional)' : 'Nome Fantasia'}
                       </label>
                       <input
+                        id={tradeNameInputId}
                         type="text"
                         value={form.tradeName}
                         onChange={(e) => setForm((prev) => ({ ...prev, tradeName: e.target.value }))}
-                        placeholder="Ex: Minha Empresa"
+                        placeholder={isPF ? 'Ex: Orçamento familiar mensal' : 'Ex: Minha Empresa'}
                         className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm focus:outline-hidden focus:ring-2 focus:ring-teal-500 min-h-[42px]"
                       />
                     </div>
 
                     <div>
                       <div className="flex items-center justify-between mb-1">
-                        <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                          CNPJ <span className="text-red-500">*</span>
+                        <label
+                          htmlFor={documentInputId}
+                          className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                        >
+                          {isPF ? (
+                            'CPF (Opcional)'
+                          ) : (
+                            <>
+                              CNPJ <span className="text-red-500">*</span>
+                            </>
+                          )}
                         </label>
-                        {isCnpjComplete && (
+                        {!isPF && isCnpjComplete && (
                           <span
                             data-testid="cnpj-validation-status"
                             className={`text-[10px] font-bold ${
@@ -970,29 +1124,35 @@ export const CompaniesSettingsTab: React.FC<CompaniesSettingsTabProps> = ({
                       </div>
                       <div className="flex items-center gap-2">
                         <input
+                          id={documentInputId}
                           type="text"
-                          required
+                          required={!isPF}
                           value={form.document}
                           onChange={(e) =>
-                            setForm((prev) => ({ ...prev, document: maskCNPJ(e.target.value) }))
+                            setForm((prev) => ({
+                              ...prev,
+                              document: isPF ? maskCPF(e.target.value) : maskCNPJ(e.target.value),
+                            }))
                           }
-                          placeholder="00.000.000/0000-00"
+                          placeholder={isPF ? '000.000.000-00' : '00.000.000/0000-00'}
                           className={`flex-1 px-3 py-2 rounded-xl border font-mono text-sm focus:outline-hidden focus:ring-2 min-h-[42px] ${
                             showCnpjInvalidAlert
                               ? 'border-red-300 dark:border-red-700 bg-red-50/30 dark:bg-red-950/20 text-red-700 dark:text-red-300 focus:ring-red-500'
                               : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white focus:ring-teal-500'
                           }`}
                         />
-                        <button
-                          type="button"
-                          onClick={handleConsultCnpj}
-                          disabled={lookupCnpjLoading}
-                          data-testid="company-lookup-cnpj-btn"
-                          className="px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold hover:opacity-90 disabled:opacity-60 inline-flex items-center gap-1.5 whitespace-nowrap min-h-[42px] cursor-pointer"
-                        >
-                          {lookupCnpjLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                          Consultar
-                        </button>
+                        {!isPF && (
+                          <button
+                            type="button"
+                            onClick={handleConsultCnpj}
+                            disabled={lookupCnpjLoading}
+                            data-testid="company-lookup-cnpj-btn"
+                            className="px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold hover:opacity-90 disabled:opacity-60 inline-flex items-center gap-1.5 whitespace-nowrap min-h-[42px] cursor-pointer"
+                          >
+                            {lookupCnpjLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                            Consultar
+                          </button>
+                        )}
                       </div>
                       {showCnpjInvalidAlert && (
                         <p
@@ -1006,37 +1166,39 @@ export const CompaniesSettingsTab: React.FC<CompaniesSettingsTabProps> = ({
                     </div>
                   </div>
 
-                  {/* Inscrições Estadual e Municipal */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                        Inscrição Estadual (IE)
-                      </label>
-                      <input
-                        type="text"
-                        value={form.stateRegistration}
-                        onChange={(e) =>
-                          setForm((prev) => ({ ...prev, stateRegistration: e.target.value }))
-                        }
-                        placeholder="Ex: 123.456.789.000"
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm focus:outline-hidden focus:ring-2 focus:ring-teal-500 min-h-[42px]"
-                      />
+                  {/* Inscrições Estadual e Municipal (apenas Pessoa Jurídica) */}
+                  {!isPF && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                          Inscrição Estadual (IE)
+                        </label>
+                        <input
+                          type="text"
+                          value={form.stateRegistration}
+                          onChange={(e) =>
+                            setForm((prev) => ({ ...prev, stateRegistration: e.target.value }))
+                          }
+                          placeholder="Ex: 123.456.789.000"
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm focus:outline-hidden focus:ring-2 focus:ring-teal-500 min-h-[42px]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                          Inscrição Municipal (IM)
+                        </label>
+                        <input
+                          type="text"
+                          value={form.municipalRegistration}
+                          onChange={(e) =>
+                            setForm((prev) => ({ ...prev, municipalRegistration: e.target.value }))
+                          }
+                          placeholder="Ex: 9876543-2"
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm focus:outline-hidden focus:ring-2 focus:ring-teal-500 min-h-[42px]"
+                        />
+                      </div>
                     </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                        Inscrição Municipal (IM)
-                      </label>
-                      <input
-                        type="text"
-                        value={form.municipalRegistration}
-                        onChange={(e) =>
-                          setForm((prev) => ({ ...prev, municipalRegistration: e.target.value }))
-                        }
-                        placeholder="Ex: 9876543-2"
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm focus:outline-hidden focus:ring-2 focus:ring-teal-500 min-h-[42px]"
-                      />
-                    </div>
-                  </div>
+                  )}
 
                   {/* Contato: E-mail, Telefone, WhatsApp */}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">

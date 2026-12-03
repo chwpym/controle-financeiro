@@ -36,11 +36,13 @@ export interface AdminSummary {
 export type CategoryType = 'payable' | 'receivable' | 'both';
 
 export type CompanyStatus = 'active' | 'inactive';
+export type CompanyEntityType = 'PJ' | 'PF';
 
 export interface Company {
   id: string;
   userId: string;
-  legalName: string; // Razão Social
+  entityType?: CompanyEntityType; // 'PJ' (padrão) | 'PF' (Pessoa Física / Familiar)
+  legalName: string; // Razão Social / Nome do Perfil
   tradeName: string; // Nome Fantasia
   document: string; // CNPJ formatado
   stateRegistration: string; // Inscrição Estadual

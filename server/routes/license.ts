@@ -25,6 +25,7 @@ import {
   db,
   ensureLicenseForCompany,
   renewCompanyLicense,
+  resolveCompanyLicenseCnpj,
   seedDefaultCompanyForUser,
   setCompanyLicenseActive,
   type DbSystemLicense,
@@ -65,10 +66,13 @@ interface CompanyBasicRow {
  * PT: Formata uma string de CNPJ de 14 caracteres no padrão `XX.XXX.XXX/XXXX-XX` quando aplicável.
  */
 function formatCnpjDisplay(raw: string): string {
-  const clean = String(raw || '')
-    .toUpperCase()
-    .replace(/[^A-Z0-9]/g, '');
-  if (clean.length !== 14) return raw || '00.000.000/0000-00';
+  const trimmed = String(raw || '').trim();
+  if (trimmed.toUpperCase().startsWith('PF-')) return trimmed;
+  const clean = trimmed.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (clean.length === 11) {
+    return `${clean.slice(0, 3)}.${clean.slice(3, 6)}.${clean.slice(6, 9)}-${clean.slice(9, 11)}`;
+  }
+  if (clean.length !== 14) return trimmed || '00.000.000/0000-00';
   return `${clean.slice(0, 2)}.${clean.slice(2, 5)}.${clean.slice(5, 8)}/${clean.slice(8, 12)}-${clean.slice(12, 14)}`;
 }
 
@@ -458,8 +462,8 @@ adminLicenseRouter.post('/generate-code', (req: AuthedRequest, res: Response): v
   }
 
   const company = db
-    .prepare('SELECT id, document, legal_name, trade_name FROM companies WHERE id = ?')
-    .get(companyId) as { id: string; document: string; legal_name: string; trade_name: string } | undefined;
+    .prepare('SELECT id, document, entity_type, legal_name, trade_name FROM companies WHERE id = ?')
+    .get(companyId) as { id: string; document: string; entity_type?: string; legal_name: string; trade_name: string } | undefined;
 
   if (!company) {
     res.status(404).json({ error: 'Empresa não encontrada.' });
@@ -471,13 +475,13 @@ adminLicenseRouter.post('/generate-code', (req: AuthedRequest, res: Response): v
   const currentRemaining = currentLic ? calculateDaysRemaining(currentLic.valid_until, today) : -1;
   const baseDate = currentLic && currentRemaining >= 0 ? currentLic.valid_until : today;
   const validUntil = addDaysToISODate(baseDate, days);
-  const cleanCnpj = normalizeLicenseCnpj(company.document);
-  const licenseKey = generateLicenseCode(cleanCnpj, validUntil);
+  const { storedIdentifier, engineKey14 } = resolveCompanyLicenseCnpj(company);
+  const licenseKey = generateLicenseCode(engineKey14, validUntil);
 
   res.json({
     licenseKey,
     validUntil,
-    cnpj: company.document ? formatCnpjDisplay(company.document) : formatCnpjDisplay(cleanCnpj),
+    cnpj: company.document ? formatCnpjDisplay(company.document) : formatCnpjDisplay(storedIdentifier),
     companyName: company.trade_name || company.legal_name,
   });
 });

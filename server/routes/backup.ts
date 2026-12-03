@@ -46,7 +46,7 @@ router.get('/export', (req: AuthedRequest, res: Response): void => {
   }));
 
   const rawCompanies = db.prepare(`
-    SELECT id, user_id as userId, legal_name as legalName, trade_name as tradeName,
+    SELECT id, user_id as userId, entity_type as entityType, legal_name as legalName, trade_name as tradeName,
       document, state_registration as stateRegistration,
       municipal_registration as municipalRegistration, status,
       email, phone, whatsapp, cep, street, number, complement,
@@ -57,6 +57,7 @@ router.get('/export', (req: AuthedRequest, res: Response): void => {
 
   const companies = rawCompanies.map((c) => ({
     ...c,
+    entityType: c.entityType === 'PF' ? 'PF' : 'PJ',
     isDefault: Boolean(c.isDefault),
   }));
 
@@ -172,16 +173,17 @@ router.post('/restore', (req: AuthedRequest, res: Response): void => {
     if (Array.isArray(payload.companies) && payload.companies.length > 0) {
       const upsertCompany = db.prepare(`
         INSERT OR REPLACE INTO companies (
-          id, user_id, legal_name, trade_name, document, state_registration,
+          id, user_id, entity_type, legal_name, trade_name, document, state_registration,
           municipal_registration, status, email, phone, whatsapp, cep, street,
           number, complement, neighborhood, city, state, logo_data_url,
           color, is_default, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
       for (const comp of payload.companies) {
         upsertCompany.run(
           String(comp.id || crypto.randomUUID()),
           uid,
+          comp.entityType === 'PF' ? 'PF' : 'PJ',
           String(comp.legalName || 'Minha Empresa'),
           String(comp.tradeName || ''),
           String(comp.document || ''),
